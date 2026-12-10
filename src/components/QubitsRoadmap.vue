@@ -2,6 +2,7 @@
 <script setup>
 // The Edit roadmap chart. It uses the same style as Quantum Timelines (see
 // store/roadmapNotation.js).
+import Highcharts from 'highcharts'
 import { Chart } from 'highcharts-vue'
 import { computed } from 'vue';
 import * as utils from "../store/utils"
@@ -86,7 +87,7 @@ const chartOptions = computed(() => {
                 color,
                 lineWidth: 2,
                 zoneAxis: 'x',
-                zones: roadmapZones(props.data),
+                zones: roadmapZones(props.data, undefined, props.dataPointTypes),
                 marker: { enabled: false, states: { hover: { enabled: true } } },
             },
             ...roadmapPointSeries(props.data, props.dataPointTypes, color),

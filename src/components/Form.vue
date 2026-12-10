@@ -25,7 +25,13 @@ import {
 } from '../store/problemCatalog';
 import { hardwareToRoadmap, roadmapToQubitSeries } from '../store/roadmapSchema.js';
 import { applyHardwareToModel, hardwareFieldsOf, sameHardwareFields } from '../store/urlState';
-import { technologyFromModality } from '../store/technology';
+import { technologyFromModality, hardwareTechnology, technologyLabel } from '../store/technology';
+import { pointType } from '../store/roadmapNotation';
+import { historicalErrorRateChange, historicalFit } from '../store/historicalBaseline';
+import { costFactorFunction, isComputedCostFactor } from '../store/qea';
+import { qecSettings, ratioForYear } from '../store/qecRatio';
+
+const currentYear = new Date().getFullYear();
 
 
 const models = useModelsStore();
@@ -196,6 +202,69 @@ watch(() => model.value, (value) => {
 
 const lockPLQR = computed(() => model.value.roadmapUnit !== "physical");
 
+// The cost factor is computed (null in the model) until the user moves the
+// slider, types a value or changes its yearly change. The inputs show this
+// year's computed value without saving it, since a saved value counts as an
+// edit to the hardware.
+const costFactorComputed = computed(() => isComputedCostFactor(model.value.costFactor));
+const computedCostFactorNow = computed(() => {
+    const value = costFactorFunction({ ...model.value, costFactor: null })(currentYear);
+    return Number.isFinite(value) ? utils.round(Math.max(value, 0), 1) : 0;
+});
+const isNumber = (value) => value !== '' && value != null && Number.isFinite(Number(value));
+const costFactorInput = computed({
+    get: () => costFactorComputed.value ? computedCostFactorNow.value : model.value.costFactor,
+    set: (value) => {
+        // Ignore an emptied box; Reset is the way back.
+        if (isNumber(value)) model.value.costFactor = Number(value);
+    },
+});
+// The yearly change only applies to a cost factor the user set, so changing it
+// sets one: this year's computed value, changing by the new rate from now on.
+const costImprovementRateInput = computed({
+    get: () => model.value.costImprovementRate,
+    set: (value) => {
+        if (!isNumber(value)) return;
+        if (costFactorComputed.value) model.value.costFactor = computedCostFactorNow.value;
+        model.value.costImprovementRate = Math.min(Math.max(Number(value), -90), 90);
+    },
+});
+// Back to the computed cost factor and the hardware's own yearly change (the
+// preset's, for an edited copy). Imported hardware keeps its rate.
+function resetCostFactor() {
+    const hardware = selectedHardware.value;
+    const preset = hardwaresStore.presets.find(p => p.hardwareName === (hardware?.basedOn || hardware?.hardwareName));
+    model.value.costFactor = null;
+    if (preset) model.value.costImprovementRate = preset.costImprovementRate;
+}
+// An emptied box would stay blank while the old value is still used.
+function restoreEmptyBox(event, value) {
+    if (event.target.value === '') event.target.value = value;
+}
+
+// The physical-logical qubit ratio comes from the hardware's two-qubit error
+// rate (qecRatio.js). The error rate is a hardware setting: editing it makes
+// an edited copy, like any other hardware input.
+const qecNow = computed(() => qecSettings(model.value));
+// Optional historical error-rate trend for this hardware's technology.
+const modelTechnology = computed(() => hardwareTechnology(selectedHardware.value || model.value));
+const historicalErrorFit = computed(() => historicalErrorRateChange(modelTechnology.value) == null
+    ? null : historicalFit(modelTechnology.value, 'twoQubitError'));
+const useHistoricalErrorTrend = computed(() => qecNow.value.errorRateTrend === 'historical');
+function setErrorRateTrend(event) {
+    model.value.qec = { ...(model.value.qec || {}), errorRateTrend: event.target.checked ? 'historical' : 'manual' };
+}
+function setQec(field, event, min, max) {
+    const value = Number(event.target.value);
+    if (event.target.value === '' || !Number.isFinite(value)) {
+        event.target.value = qecNow.value[field];
+        return;
+    }
+    const clamped = Math.min(Math.max(value, min), max);
+    model.value.qec = { ...(model.value.qec || {}), [field]: clamped };
+    event.target.value = clamped;
+}
+
 
 
 // const editMode = ref(true);
@@ -229,13 +298,12 @@ function handleImportSuccess({ roadmaps, settings = [], notes = [] }) {
     roadmaps.forEach((rm, i) => {
         const m = model.value;
         // Older files include calculator settings. Newer ones use the current model's.
+        // The ratio comes from this model's error rate, which the imported
+        // hardware also takes. A fixed ratio in an older file is ignored.
         const fileSettings = settings[i] || {};
-        const physicalLogicalQubitsRatio = fileSettings.physicalLogicalQubitsRatio ?? m.physicalLogicalQubitsRatio;
-        const ratioImprovementRate = fileSettings.ratioImprovementRate ?? m.ratioImprovementRate;
-
+        const qec = qecSettings(m);
         const series = roadmapToQubitSeries(rm, {
-            physicalLogicalQubitsRatio: Number(physicalLogicalQubitsRatio),
-            ratioImprovementRate: Number(ratioImprovementRate),
+            ratioAt: year => ratioForYear(qec, year),
             baseYear: new Date().getFullYear(),
         });
         notes.push(...series.notes);
@@ -252,8 +320,7 @@ function handleImportSuccess({ roadmaps, settings = [], notes = [] }) {
             costFactor: m.costFactor,
             quantumImprovementRate: m.quantumImprovementRate,
             costImprovementRate: m.costImprovementRate,
-            physicalLogicalQubitsRatio,
-            ratioImprovementRate,
+            qec: JSON.parse(JSON.stringify(m.qec || {})),
             roadmap: series.roadmap,
             dataPointTypes: series.dataPointTypes,
             roadmapUnit: series.roadmapUnit,
@@ -315,16 +382,7 @@ function checkLimits() {
     else if (model.value.costImprovementRate < -90) {
         model.value.costImprovementRate = -90;
     }
-    if (model.value.ratioImprovementRate > 90) {
-        model.value.ratioImprovementRate = 90;
-    }
-    else if (model.value.ratioImprovementRate < -90) {
-        model.value.ratioImprovementRate = -90;
-    }
 
-    if (model.physicalLogicalQubitsRatio < 3) {
-        model.physicalLogicalQubitsRatio = 3;
-    }
 }
 
 
@@ -557,9 +615,8 @@ function onAlgorithmChange(type, algorithm) {
                         </div>
 
                         <EditRoadmap :name="model.hardwareName" :roadmap="model.roadmap"
-                            :extrapolationType="model.extrapolationType" @updateRoadmap="updateRoadmap"
+                            :extrapolationType="model.extrapolationType" @updateRoadmap="updateRoadmap" :technology="modelTechnology"
                             :roadmapUnit="model.roadmapUnit"
-                            :physicalLogicalQubitsRatio="model.physicalLogicalQubitsRatio"
                             :currentRoadmaps="currentRoadmapsToExport" :dataPointTypes="model.dataPointTypes" @import-success="handleImportSuccess"
                             v-slot="{ openModal }">
                             <button
@@ -604,15 +661,18 @@ function onAlgorithmChange(type, algorithm) {
                                 <td class="p-1">
                                     {{ key }}
                                 </td>
-                                <td><span v-html="formatQubitCount(value)"></span></td>
+                                <td><span v-html="formatQubitCount(value)"></span>
+                                    <span class="ml-1 text-[10px] text-gray-500"
+                                        :class="pointType(model.dataPointTypes, key) === 'demonstrated' ? '' : 'italic'">{{
+                                        pointType(model.dataPointTypes, key) === 'demonstrated' ? 'Demonstrated' : 'Projected' }}</span>
+                                </td>
                             </tr>
                             <tr>
                                 <td colspan="2" class="p-1 text-center">
                                     <EditRoadmap :name="model.hardwareName" :roadmap="model.roadmap"
-                                        :extrapolationType="model.extrapolationType" @updateRoadmap="updateRoadmap"
+                                        :extrapolationType="model.extrapolationType" @updateRoadmap="updateRoadmap" :technology="modelTechnology"
                                         :roadmapUnit="model.roadmapUnit"
-                                        :physicalLogicalQubitsRatio="model.physicalLogicalQubitsRatio"
-                                        :currentRoadmaps="currentRoadmapsToExport" :dataPointTypes="model.dataPointTypes" @import-success="handleImportSuccess"
+                                                    :currentRoadmaps="currentRoadmapsToExport" :dataPointTypes="model.dataPointTypes" @import-success="handleImportSuccess"
                                         v-slot="{ openModal }">
                                         <button
                                             class="hover:underline text-xs text-blue-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-2"
@@ -624,6 +684,10 @@ function onAlgorithmChange(type, algorithm) {
                             </tr>
                         </tbody>
                     </table>
+
+                    <p class="mt-3 text-xs text-gray-600">
+                        Used as published. After the last point the roadmap keeps the growth of its last step.
+                    </p>
 
                 </div>
 
@@ -700,12 +764,12 @@ function onAlgorithmChange(type, algorithm) {
                     </p>
                     <div class="flex items-center justify-between w-full gap-2 mt-2 mb-4">
                         <input class="flex-1 accent-gray-800" type="range" id="hardwareSlowdown" min="0" max="16"
-                            step="0.5" v-model="model.hardwareSlowdown" />
+                            step="0.01" v-model="model.hardwareSlowdown" />
                         <div
                             class="bg-gray-100 p-2 rounded-lg text-center w-1/5 flex items-center justify-center relative">
                             <span class="pr-2">10 </span>
                             <input class="w-[6ch] bg-transparent  absolute t-0 l-0 ml-14 mb-4 text-xs" type="number"
-                                min="0" max="16" step="0.5" id="hardwareSlowdown" v-model="model.hardwareSlowdown" />
+                                min="0" max="16" step="0.01" id="hardwareSlowdown" v-model="model.hardwareSlowdown" />
                         </div>
                         <div
                             class="bg-gray-100 p-2 rounded-lg text-center w-1/3 flex  items-center justify-center relative">
@@ -720,24 +784,34 @@ function onAlgorithmChange(type, algorithm) {
                 </div>
 
                 <div class="flex flex-col">
-                    <label class="font-medium text-s" for="costFactor">Classical Compute Cost Advantage</label>
+                    <div class="flex items-center justify-between gap-2">
+                        <label class="font-medium text-s" for="costFactor">Classical Compute Cost Advantage</label>
+                        <button type="button"
+                            class="rounded-md bg-gray-500 text-xs p-0.5 px-2 text-white hover:bg-gray-600 focus:outline-none focus-visible:ring-2 focus-visible:ring-white/75"
+                            @click="resetCostFactor">
+                            Reset
+                        </button>
+                    </div>
                     <p class="text-xs text-gray-600">
-                        The cost of doing one quantum operation as compared to one
-                        classical operation.
+                        The cost of one quantum operation compared with one classical
+                        operation. Computed from the hardware for each year until you change it.
+                        Reset goes back to the computed value.
                     </p>
                     <div class="flex items-center justify-between w-full gap-2 mt-2 mb-4">
-                        <input class="flex-1 accent-gray-800" type="range" id="costFactor" min="0" max="16" step="0.5"
-                            v-model="model.costFactor" />
+                        <input class="flex-1 accent-gray-800" type="range" id="costFactor" min="0" max="16" step="0.1"
+                            v-model="costFactorInput" />
                         <div
                             class="bg-gray-100 p-2 rounded-lg text-center w-1/5 flex items-center justify-center relative">
                             <span class="pr-2">10 </span>
                             <input class="w-[6ch] bg-transparent  absolute t-0 l-0 ml-14 mb-4 text-xs" type="number"
-                                min="0" max="16" step="0.5" id="costFactor" v-model="model.costFactor" />
+                                min="0" max="16" step="0.1" id="costFactor" v-model="costFactorInput"
+                                @blur="restoreEmptyBox($event, costFactorInput)" />
                         </div>
                         <div
                             class="bg-gray-100 p-2 rounded-lg text-center w-1/3 flex  items-center justify-center relative">
                             <input class="w-[6ch] bg-transparent  text-center" type="number" min="-90" max="90" step="1"
-                                id="costImprovementRate" v-model="model.costImprovementRate" @input="checkLimits" />
+                                id="costImprovementRate" v-model="costImprovementRateInput"
+                                @blur="restoreEmptyBox($event, costImprovementRateInput)" />
                             <span class="text-xs text-gray-600 text-left">
                                 % change per year
                             </span>
@@ -745,35 +819,33 @@ function onAlgorithmChange(type, algorithm) {
                     </div>
                 </div>
 
-                <div class="flex flex-col relative">
-                    <label class="font-medium text-s" for="physical_logical_ratio">Physical-Logical Qubit Ratio</label>
-                    <p class="text-xs text-gray-600">
-                        Number of physical qubits needed per one error corrected logical
-                        qubit.
-                    </p>
-                    <div class="flex items-center justify-between w-full gap-2 mt-2 mb-4 relative">
-                        <!-- Overlay for disabling input fields -->
-                        <div v-if="lockPLQR" class="absolute inset-0 bg-white bg-opacity-70 flex items-center justify-center 
-                                text-gray-800 text-sm font-semibold rounded-lg pointer-events-none 
+                <div class="flex flex-col relative mb-4">
+                    <label class="font-medium text-s" for="two_qubit_error">Physical-Logical Qubit Ratio</label>
+                    <div class="flex items-center justify-between w-full gap-2 mt-2 relative">
+                        <div v-if="lockPLQR" class="absolute inset-0 bg-white bg-opacity-70 flex items-center justify-center
+                                text-gray-800 text-sm font-semibold rounded-lg pointer-events-none
                                 z-10 drop-shadow-lg px-4 text-center">
-                            Physical-Logical Qubit Ratio is unused when roadmap is defined
-                            in terms of logical qubits.
+                            Not used: this roadmap is in logical qubits.
                         </div>
-                        <input class="flex-1 accent-gray-800" type="range" id="physical_logical_ratio"
-                            v-model="model.physicalLogicalQubitsRatio" min="3" max="2000" :disabled="lockPLQR" />
-                        <input class="bg-gray-100 p-2 rounded-lg text-center w-1/5" type="number"
-                            id="physical_logical_ratio" v-model="model.physicalLogicalQubitsRatio"
-                            :disabled="lockPLQR" />
-                        <div
-                            class="bg-gray-100 p-2 rounded-lg text-center w-1/3 flex  items-center justify-center relative">
-                            <input class="w-[6ch] bg-transparent  text-center" type="number" min="-90" step="1"
-                                id="ratio_improvement_rate" v-model="model.ratioImprovementRate" @input="checkLimits"
-                                :disabled="lockPLQR" />
-                            <span class="text-xs text-gray-600 text-left">
-                                % change per year
-                            </span>
+                        <div class="bg-gray-100 p-2 rounded-lg text-center flex-1 flex items-center justify-center gap-1">
+                            <input class="w-[7ch] bg-transparent text-center" type="number" min="0.0001" max="5" step="0.01"
+                                id="two_qubit_error" :value="qecNow.twoQubitError" :disabled="lockPLQR"
+                                @change="setQec('twoQubitError', $event, 0.0001, 5)" />
+                            <span class="text-xs text-gray-600 text-left">% two-qubit error</span>
+                        </div>
+                        <div class="bg-gray-100 p-2 rounded-lg text-center flex-1 flex items-center justify-center gap-1">
+                            <input class="w-[6ch] bg-transparent text-center" type="number" min="-99" max="1000" step="1"
+                                id="error_rate_change" :value="useHistoricalErrorTrend ? Number(qecNow.errorRateChange.toFixed(1)) : qecNow.errorRateChange" :disabled="lockPLQR || useHistoricalErrorTrend"
+                                @change="setQec('errorRateChange', $event, -99, 1000)" />
+                            <span class="text-xs text-gray-600 text-left">% change per year</span>
                         </div>
                     </div>
+                    <label v-if="!lockPLQR && historicalErrorFit" class="mt-2 flex items-center gap-2 text-xs text-gray-700">
+                        <input type="checkbox" :checked="useHistoricalErrorTrend" @change="setErrorRateTrend" />
+                        Use the historical {{ technologyLabel(modelTechnology).toLowerCase() }} trend
+                        ({{ ((historicalErrorFit.factorPerYear - 1) * 100).toFixed(1) }}% a year, built machines
+                        {{ historicalErrorFit.years[0] }} to {{ historicalErrorFit.years[1] }})
+                    </label>
                 </div>
             </div>
         </div>

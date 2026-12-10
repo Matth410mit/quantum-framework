@@ -1,9 +1,11 @@
 <script setup>
 import MappingPreview from './MappingPreview.vue'
+import RoadmapDisclaimer from './RoadmapDisclaimer.vue'
 import { re } from 'mathjs';
 import { watch, ref, defineAsyncComponent } from 'vue';
 import * as utils from "../store/utils"
-import { getQuantumAdvantage, convertQubits, quantumEconomicAdvantage } from "../store/qea"
+import { timelineStartYear } from "../store/roadmapNotation"
+import { getQuantumAdvantage, convertQubits, quantumEconomicAdvantage, slowdownFunction, costFactorFunction } from "../store/qea"
 
 import * as math from 'mathjs';
 
@@ -28,16 +30,15 @@ import { get } from '@vueuse/core';
 
 
 function calculateCurrentAdvantage(model) {
-    let hardwareSlowdown = Number(model.hardwareSlowdown);
-    let quantumImprovementRate = utils.percentageToFraction(Number(model.quantumImprovementRate));
-    let costFactor = Number(model.costFactor)
-    let costImprovementRate = utils.percentageToFraction(Number(model.costImprovementRate));
+    let hardwareSlowdown = slowdownFunction(model)(currentYear);
+    // This year's cost factor: computed from the hardware, or the user's own value.
+    let costFactor = Math.max(costFactorFunction(model)(currentYear), 0);
     let classicalRuntimeInput = model.classicalRuntimeInput;
     let quantumRuntimeInput = model.quantumRuntimeInput;
 
     let penaltyInput = convertQubits(model, model.penaltyInput);
 
-    let processors = model.processors;
+    let processors = Number(model.processors);
 
     //lcf = logged classical function
     let lcf = utils.createLoggedFunction(classicalRuntimeInput);
@@ -58,8 +59,8 @@ function calculateCurrentAdvantage(model) {
     let ccfc = utils.createConvertedFunction(model.classicalWork);
     let cqfc = utils.createConvertedFunction(quantumWork);
 
-    let advantage = getQuantumAdvantage(lcf, lqf, lpf, hardwareSlowdown, quantumImprovementRate, processors, costImprovementRate, currentYear);
-    let costAdvantage = getQuantumAdvantage(lcfc, lqfc, lpf, costFactor, costImprovementRate, processors, costImprovementRate, currentYear); //should be refactored to avoid using same parameter twice
+    let advantage = getQuantumAdvantage(lcf, lqf, lpf, hardwareSlowdown, processors);
+    let costAdvantage = getQuantumAdvantage(lcfc, lqfc, lpf, costFactor, processors);
 
     // range from 0 to double of the advantage with 200 ticks
     let range = []
@@ -174,9 +175,10 @@ function calculateQuantumEconomicAdvantage(model) {
         quantumAdvantage,
         quantumCostAdvantage,
         qubitsNeeded,
-        physicalLogicalQubitsRatio,
-        ratioImprovementRate,
         roadmapUnit,
+        ratioAt,
+        roadmap,
+        dataPointTypes,
     } = quantumEconomicAdvantage(model);
 
     let quantumEconomicAdvantageDataAux = {}
@@ -399,20 +401,32 @@ function calculateQuantumEconomicAdvantage(model) {
     quantumEconomicAdvantageData.value = {
         ...quantumEconomicAdvantageDataAux,
         problemName: model.problemName,
-        roadmap: model.roadmap,
+        roadmap,
+        dataPointTypes,
+    }
+
+    // Quantum Timelines also shows the years from the roadmap's first point
+    // to today, so the machines already built are visible.
+    const startYear = timelineStartYear(roadmap, currentYear)
+    const isFiniteHistoryPoint = ([x, y]) => Number.isFinite(x) && Number.isFinite(y)
+    const historyStep = (currentYear - startYear) / 40
+    const history = []
+    for (let i = 0; historyStep > 0 && i < 40; i++) {
+        const year = startYear + i * historyStep
+        history.push([year, quantumFeasible(year)])
     }
 
     roadmapCharacteristicsData.value = {
+        startYear,
         roadmapUnit: roadmapUnit,
         tCostStar: quantumEconomicAdvantageDataAux.tCostStar,
         tStar: quantumEconomicAdvantageDataAux.tStar,
-        roadmap: model.roadmap,
-        dataPointTypes: model.dataPointTypes,
+        roadmap,
+        dataPointTypes,
         extrapolationType: model.extrapolationType,
-        physicalLogicalQubitsRatio: physicalLogicalQubitsRatio,
-        ratioImprovementRate: ratioImprovementRate,
+        ratioAt,
         qubitsNeeded: qubitsNeeded,
-        quantumFeasible: quantumEconomicAdvantageDataAux.quantumFeasible,
+        quantumFeasible: [...history.filter(isFiniteHistoryPoint), ...(quantumEconomicAdvantageDataAux.quantumFeasible || [])],
     }
 }
 
@@ -493,6 +507,8 @@ watch(() => props.model, (model) => {
                     </div>
                 </div>
 
+                <RoadmapDisclaimer class="mt-2" />
+
                 <!-- graphs -->
                 <div class="lg:flex gap-4 py-2 min-h-[400px]">
                     <QuantumAdvantageGraph :data="currentAdvantageData" :show-steps="showStepLines"
@@ -509,6 +525,7 @@ watch(() => props.model, (model) => {
                 <span>{{ open ? '-' : '+' }}</span>
             </DisclosureButton>
             <DisclosurePanel class="text-gray-500">
+                <RoadmapDisclaimer class="mt-2" />
                 <QuantumCharacteristicsGraph :data="roadmapCharacteristicsData" />
 
             </DisclosurePanel>

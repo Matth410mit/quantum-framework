@@ -14,8 +14,8 @@ it the largest problem each hardware can run. The controls apply to both.
 - **Hardware:** a checkbox list grouped by technology, all ticked to start,
   with Select all and Clear. Clicking a legend entry unticks that hardware.
 - **Speed / Cost:** whether "beats classical" means faster (runtime with the
-  hardware slowdown) or cheaper (work with the cost factor). Speed is the
-  default.
+  hardware slowdown) or cheaper (work with the cost factor, computed for each
+  hardware and year unless the user set one). Speed is the default.
 - **x-axis:** years, from this year to 15 years out (2026–2041 in 2026).
 - **One line per hardware:** every preset and the user's own hardware (see
   below). Colour shows the technology (superconducting, trapped ion, neutral
@@ -87,7 +87,9 @@ its hardware's QEA year on, and never when the hardware doesn't reach QEA in
 the period. The calculator's graphs keep the roadmap end, since the QEA graph
 has two QEA years (speed and cost). In the comparison, a QEA year past the
 hardware's roadmap is a hollow dot, is marked "beyond roadmap" in the table
-and the tooltip, and rests on the extrapolation. The bold width is set in
+and the tooltip, and rests on the extrapolation (past its last point each
+roadmap keeps the growth of its last step, see decision 14 in
+`docs/model-decisions.md`). The bold width is set in
 `src/style.css`, because Highcharts zones can't change a line's width.
 
 A roadmap counted in logical qubits has no physical qubits line in Quantum
@@ -117,7 +119,8 @@ largest size reaches 10^19,660,800) leave the top of the plot.
 
 ## Modelling choices
 
-These are kept out of the UI on purpose.
+These are kept out of the UI on purpose, except the physical-logical ratio
+and vendor targets.
 
 - **One quantum algorithm for every hardware:** the recommended one is the
   algorithm that does best on the most hardware, counting speed and cost
@@ -155,6 +158,12 @@ These are kept out of the UI on purpose.
 - **Hardware lines:** each line is the problem with its recommended
   algorithms and that hardware's settings applied, exactly as picking it in
   the calculator's hardware dropdown does. There is no maximum compute time.
+- **Physical-logical ratio:** worked out for every line from that
+  hardware's two-qubit error rate (decision 14 in docs/model-decisions.md).
+  There is no fixed-ratio option.
+- **Vendor targets:** used as published, with no pace or cap (decision 14).
+  A QEA dot is hollow when it's past the last point of the roadmap. A note
+  above the graph says the results are roadmap data, not predictions.
 - **Qubits:** each quantum algorithm uses its own qubits-needed formula from
   the sheet, falling back to the problem's.
 - **Gaps:** a year where quantum doesn't win at any problem size has no point,
@@ -163,7 +172,8 @@ These are kept out of the UI on purpose.
 ## Speed
 
 Every candidate is evaluated on every hardware, twice a year, plus its QEA
-years: up to a few seconds for Integer Factorization (14 algorithms). It runs
+years: up to a few seconds for Integer Factorization (14 algorithms). "From
+error rate" takes 5% to 10% longer. It runs
 in a web worker so the page stays responsive, and uses a faster search than
 the main QEA graph. Problem size is searched in log10(n) from the bottom up,
 and the year to about a day. Across all problems, presets and candidate
@@ -175,8 +185,8 @@ after 2070, well past the graph, for algorithms that aren't picked.
 
 - **Constant-factor "speedups":** when the quantum and classical runtimes have
   the same growth (e.g. Sorting, n log n on both sides), the result is
-  floating-point noise. The slowdown and processor terms shrink over time until
-  the two sides are exactly equal. This affects the main QEA graph the same way.
+  floating-point noise. The slowdown shrinks over time until the two sides are
+  exactly equal. This affects the main QEA graph the same way.
 - **Sheet data:** the graph shows whatever the sheet says. For Integer
   Factorization, the "Brenner et al. (2025)" row is O((log n)²) with n = bits,
   so it's the best algorithm on every hardware. That looks like n meaning the

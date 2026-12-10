@@ -1,0 +1,33 @@
+﻿QPU,Modality,Year,Superconducting — 2Q-Gate Error Rate 10^x less errors,Superconducting — Qubits,Trapped Ions — 2Q-Gate Error Rate 10^x less errors,Trapped Ions — Qubits,Photonics — 2Q-Gate Error Rate 10^x less errors,Photonics — Qubits,Neutral Atoms — 2Q-Gate Error Rate 10^x less errors,Neutral Atoms — Qubits,Annealer — 2Q-Gate Error Rate 10^x less errors,Annealer — Qubits,Electron Spin / NV Center — 2Q-Gate Error Rate 10^x less errors,Electron Spin / NV Center — Qubits
+Alice & Bob Helium,Superconducting,n/a,-2.00,16.00,,,,,,,,,,
+Alice & Bob Lithium,Superconducting,n/a,-3.00,48.00,,,,,,,,,,
+Alice & Bob Beryllium,Superconducting,n/a,-4.00,250.00,,,,,,,,,,
+Alice & Bob Boson 4,Superconducting,2024,-1.80,2.00,,,,,,,,,,
+Anyon Qube,Superconducting,2024,-1.36,12.00,,,,,,,,,,
+Quantum Inspire / QuTech Starmon-7,Superconducting,2025,-1.70,7.00,,,,,,,,,,
+Rigetti Ankaa - 9Q - 3,Superconducting,2024,-2.10,9.00,,,,,,,,,,
+SEEQC System Red,Superconducting,2023,-1.80,5.00,,,,,,,,,,
+SpinQ QPU-2,Superconducting,2022,-2.00,2.00,,,,,,,,,,
+SpinQ QPU-10,Superconducting,2022,-1.70,10.00,,,,,,,,,,
+SpinQ QPU-20,Superconducting,2022,-1.52,20.00,,,,,,,,,,
+QpiAI Indus,Superconducting,2025,-1.40,25.00,,,,,,,,,,
+IQM Halocene,Superconducting,2026,-2.52,150.00,,,,,,,,,,
+IonQ Tempo,Trapped Ions,2025,,,-3.00,64.00,,,,,,,,
+Oxford Ionics N/A,Trapped Ions,2024,,,-3.52,10.00,,,,,,,,
+Quantinuum Sol,Trapped Ions,2027,,,-4.70,192.00,,,,,,,,
+Quantinuum Apollo,Trapped Ions,2029,,,-5.00,1000.00,,,,,,,,
+Quantum Art Montage,Trapped Ions,2025,,,-3.00,50.00,,,,,,,,
+Quantum Art Perspective,Trapped Ions,2027,,,-4.00,1000.00,,,,,,,,
+Quantum Art Lanscape-I,Trapped Ions,2029,,,-4.00,12000.00,,,,,,,,
+Quantum Art Landscape-II,Trapped Ions,2031,,,-4.00,40000.00,,,,,,,,
+Quantum Art Mosaic,Trapped Ions,2033,,,-4.00,1000000.00,,,,,,,,
+IonQ 256-qubit system,Trapped Ions,2026,,,-4.00,256.00,,,,,,,,
+PsiQuantum N/A,Photonics,n/a,,,,,-2.00,1000000.00,,,,,,
+Infleqtion N/A,Neutral Atoms,2028,,,,,,,-3.30,40000.00,,,,
+Pasqal Orion Alpha,Neutral Atoms,2023,,,,,,,-1.82,200.00,,,,
+Pasqal Vela/Pegasus,Neutral Atoms,2026,,,,,,,-3.00,256.00,,,,
+Pasqal Centaurus,Neutral Atoms,2028,,,,,,,-2.30,10000.00,,,,
+Diraq Phase 1,Electron Spin / NV Center,n/a,,,,,,,,,,,-1.97,9.00
+HRL Laboratories N/A,Electron Spin / NV Center,2022,,,,,,,,,,,-1.43,6.00
+Silicon Quantum Computing (SQC) N/A,Electron Spin / NV Center,2024,,,,,,,,,,,-2.17,4.00
+Equal1 UnityQ,Electron Spin / NV Center,2025,,,,,,,,,,,-1.80,6.00

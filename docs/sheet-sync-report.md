@@ -1,6 +1,6 @@
 # Algorithm sheet sync report
 
-Generated 2026-10-27T21:07:42.844Z by `npm run sync` from https://docs.google.com/spreadsheets/d/1c6HTfHQfp7MIg1LFo6_wFOzKLIHA1rzVpDxXIPosRQ0/.
+Generated 2026-11-22T09:00:15.099Z by `npm run sync` from https://docs.google.com/spreadsheets/d/1c6HTfHQfp7MIg1LFo6_wFOzKLIHA1rzVpDxXIPosRQ0/.
 
 Rows marked ✗ are left out of the calculator. Substitution rules are in `src/store/sheetSync/problems.config.js`.
 

@@ -1,4 +1,5 @@
 import * as math from 'mathjs';
+import { projectRoadmap, interpolationKind } from './roadmapProjection';
 // finite guards for plotting
 const MIN_POSITIVE_Q = 1e-6;
 const MIN_LOG10_Q    = Math.log10(MIN_POSITIVE_Q);
@@ -231,10 +232,15 @@ function compileLogQubitsNeeded(qubitsNeeded) {
 // Returns 0 if not even n = 1 fits.
 export function problemSizeForQubits(qubitsNeeded, logQubits) {
     const logQ = createLogQubitsNeeded(qubitsNeeded);
-    const f = x => {
+    return largestSizeWhere(x => {
         const v = logQ(x);
         return Number.isNaN(v) ? Infinity : v - logQubits;
-    };
+    });
+}
+
+// log10 of the largest problem size where f(log10 n) <= 0, for an f that only
+// grows with n. Returns 0 if not even n = 1 fits.
+export function largestSizeWhere(f) {
     if (!(f(0) < 0)) return 0;
     let lo = 0, hi = 300;
     while (f(hi) <= 0 && hi < 1e7) { lo = hi; hi *= 4; }
@@ -244,20 +250,6 @@ export function problemSizeForQubits(qubitsNeeded, logQubits) {
         if (f(mid) <= 0) lo = mid; else hi = mid;
     }
     return lo;
-}
-
-function simpleLinearRegression(x, y) {
-    let n = x.length;
-    let sumX = 0, sumY = 0, sumXY = 0, sumXX = 0;
-    for (let i = 0; i < n; i++) {
-        sumX += x[i];
-        sumY += y[i];
-        sumXY += x[i] * y[i];
-        sumXX += x[i] * x[i];
-    }
-    let slope = (n * sumXY - sumX * sumY) / (n * sumXX - sumX * sumX);
-    let intercept = (sumY - slope * sumX) / n;
-    return { slope, intercept };
 }
 
 function linearInterpolation(xValues, yValues, x) {
@@ -296,50 +288,28 @@ const interpolationFunctions = {
     exponential: exponentialInterpolation
 }
 
-// a map containing serialized strings of the inputs to the linear regression function mapped to their output regression
-const regressionMap = new Map();
-
-//returns log_10 of the number of qubits available based on inputs and saves the value to the regressionMap
-export function getPhysicalQubits(year, roadmap, extrapolationType, baseFactor = 1) {
+// Returns log_10 of the number of physical qubits in a year. Between roadmap
+// points the roadmap is interpolated (in log space unless the type is
+// linear). After the last point it continues the growth of its last step
+// (roadmapProjection.js), as the published calculator does.
+export function getPhysicalQubits(year, roadmap, extrapolationType) {
   year = parseFloat(year);
-  let years = Object.keys(roadmap).map(Number);
-  let qubits = Object.values(roadmap).map(Number);
-
-  // actual value of the number of physical qubits
-  let numberOfPhysicalQubits;
-  // logOfPhysicalQubits holds log_10 of the true number of physical qubits
-  let logOfPhysicalQubits;
+  const entries = Object.entries(roadmap).map(([y, q]) => [Number(y), Number(q)]).sort((a, b) => a[0] - b[0]);
+  let years = entries.map(e => e[0]);
+  let qubits = entries.map(e => e[1]);
 
   if (roadmap.hasOwnProperty(year)) {
-    numberOfPhysicalQubits = roadmap[year];
-    logOfPhysicalQubits = Math.log10(numberOfPhysicalQubits);
-  } else if (year > Math.max(...years)) {
-    if (extrapolationType === 'linear') {
-      let [lastYears, lastQubits] = [years.slice(-2), qubits.slice(-2)];
-      let key = JSON.stringify([lastYears, lastQubits]);
-      let regression = regressionMap.has(key)
-        ? regressionMap.get(key)
-        : (regressionMap.set(key, simpleLinearRegression(lastYears, lastQubits)), regressionMap.get(key));
-
-      numberOfPhysicalQubits = regression.slope * year + regression.intercept;
-      logOfPhysicalQubits = Math.log10(numberOfPhysicalQubits);
-    } else {
-      // exponential regression is just linear regression in log space
-      let [lastYears, lastQubitsLog] = [years.slice(-2), qubits.slice(-2).map(x => Math.log10(x))];
-      let key = JSON.stringify([lastYears, lastQubitsLog]);
-      let regression = regressionMap.has(key)
-        ? regressionMap.get(key)
-        : (regressionMap.set(key, simpleLinearRegression(lastYears, lastQubitsLog)), regressionMap.get(key));
-
-      logOfPhysicalQubits = regression.slope * year + regression.intercept;
-      // (You previously experimented with baseFactor; leaving it out here matches your working path.)
-    }
-  } else {
-    numberOfPhysicalQubits = interpolationFunctions[extrapolationType](years, qubits, year);
-    logOfPhysicalQubits = Math.log10(numberOfPhysicalQubits);
+    return Math.log10(roadmap[year]);
   }
-
-  return logOfPhysicalQubits;
+  if (year > Math.max(...years)) {
+    const projection = projectRoadmap(roadmap, extrapolationType);
+    const value = projection.at(year);
+    // A linear roadmap whose last step falls would reach zero qubits; it
+    // stops at one qubit so the log stays defined.
+    if (projection.method === 'linear') return Math.log10(Math.max(value, 1));
+    return value;
+  }
+  return Math.log10(interpolationFunctions[interpolationKind(extrapolationType)](years, qubits, year));
 }
 
 // find when f(x) = 0

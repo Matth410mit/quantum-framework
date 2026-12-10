@@ -20,19 +20,28 @@
             <div class="flex items-start justify-between gap-4">
                 <div class=" flex-[0.5] flex-col gap-4">
                     <div class="w-full mb-4">
+                        <RoadmapDisclaimer class="mb-2" />
                         <p class="text-xs text-justify text-gray-600 ">Adjust the values within the roadmap or incorporate
                             additional data points as needed. Interpolation will be used to address any gaps between
-                            existing milestones on the roadmap. For projecting future trends and values beyond the current
-                            roadmap, regression analysis will be utilized.</p>
+                            existing milestones on the roadmap. By default, beyond the last point the roadmap keeps the
+                            growth of its last step (the same yearly factor for exponential, the same qubits a year for
+                            linear), as in the published calculator. The fit options use a line through all of the
+                            points instead.</p>
                             
 
                     </div>
                     <div class="my-2 w-full">
                         <label class="text-xs text-gray-600" for="extrapolationType">Extrapolation Type</label>
                         <select v-model="extrapolationType" class="w-full p-1 ring-1 ring-slate-200">
-                            <option value="linear">Linear</option>
-                            <option value="exponential">Exponential</option>
+                            <option value="exponential">Exponential (continues the last step)</option>
+                            <option value="linear">Linear (continues the last step)</option>
+                            <option value="fit">Fit to all points (log-linear regression)</option>
+                            <option value="fit-weighted">Fit to all points, recent points weighted more (half every {{ FIT_HALF_LIFE }} years)</option>
+                            <option v-if="historicalOption" :value="historicalOption.value">{{ historicalOption.label }}</option>
                         </select>
+                        <p v-if="technology && !historicalOption" class="text-xs text-gray-500 mt-1">
+                            No historical trend for {{ technologyLabel(technology).toLowerCase() }} hardware yet.
+                        </p>
                     </div>
                     <div class="my-2 w-full">
                         <label class="text-xs text-gray-600" for="extrapolationType">Roadmap Unit</label>
@@ -113,6 +122,10 @@ import QubitsRoadmap from './QubitsRoadmap.vue';
 import ReferenceDialog from './ReferenceDialog.vue';
 import HardwareReferences from './HardwareReferences.vue';
 import RoadmapImportExport from './RoadmapImportExport.vue';
+import { technologyLabel } from '../store/technology';
+import RoadmapDisclaimer from './RoadmapDisclaimer.vue';
+import { FIT_HALF_LIFE } from '../store/roadmapProjection';
+import { historicalQubitGrowth, historicalFit, historicalExtrapolationType, technologyOfExtrapolation } from '../store/historicalBaseline';
 
 const dialog = ref(null);
 const roadmapData = ref(null);
@@ -121,7 +134,8 @@ const props = defineProps({
     roadmap: Object,
     extrapolationType: String,
     roadmapUnit: String,
-    physicalLogicalQubitsRatio: Number,
+    // Technology key (technology.js), for the optional historical trend.
+    technology: String,
     currentRoadmaps: Array,
     dataPointTypes: {
         type: Object,
@@ -131,7 +145,26 @@ const props = defineProps({
 
 const dataToGraph = ref([])
 const dataPointTypesMap = ref({})
-const extrapolationType = ref(props.extrapolationType);
+// Older saved models may say 'damped', which no longer exists.
+// A historical type is kept only if it matches this hardware's technology.
+function initialExtrapolation() {
+    if (['linear', 'fit', 'fit-weighted'].includes(props.extrapolationType)) return props.extrapolationType;
+    const tech = technologyOfExtrapolation(props.extrapolationType);
+    if (tech && tech === props.technology) return props.extrapolationType;
+    return 'exponential';
+}
+const extrapolationType = ref(initialExtrapolation());
+
+// "Historical trend" option: growth of built machines of this technology.
+const historicalOption = computed(() => {
+    const growth = props.technology ? historicalQubitGrowth(props.technology) : null;
+    if (growth == null) return null;
+    const fit = historicalFit(props.technology, 'qubits');
+    return {
+        value: historicalExtrapolationType(props.technology),
+        label: `Historical ${technologyLabel(props.technology).toLowerCase()} trend (${growth.toFixed(2)}x a year, built machines ${fit.years[0]} to ${fit.years[1]})`,
+    };
+});
 const roadmapUnit = ref(props.roadmapUnit);
 
 watch(roadmapData, (newVal) => {
@@ -142,7 +175,7 @@ watch(roadmapData, (newVal) => {
 }, { deep: true })
 
 function reset() {
-    extrapolationType.value = props.extrapolationType;
+    extrapolationType.value = initialExtrapolation();
     roadmapUnit.value = props.roadmapUnit;
     const types = props.dataPointTypes || {};
     roadmapData.value = Object.entries(props.roadmap).map(([key, value]) => {

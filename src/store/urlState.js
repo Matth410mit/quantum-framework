@@ -18,12 +18,13 @@ const COMPARE_PARAM = 'compare';
 // The model fields that come from a hardware preset. Changing any of them in
 // the calculator makes an edited copy of the preset.
 export const HARDWARE_MODEL_FIELDS = [
-    'penaltyInput', 'processors', 'hardwareSlowdown', 'physicalLogicalQubitsRatio',
+    'penaltyInput', 'processors', 'hardwareSlowdown',
     'quantumImprovementRate', 'roadmap', 'dataPointTypes', 'roadmapUnit', 'extrapolationType',
-    'ratioImprovementRate', 'costFactor', 'costImprovementRate', 'advancedSlowdown',
+    'costFactor', 'costImprovementRate', 'advancedSlowdown',
+    'qec',
 ];
 
-const OBJECT_FIELDS = new Set(['roadmap', 'dataPointTypes', 'advancedSlowdown']);
+const OBJECT_FIELDS = new Set(['roadmap', 'dataPointTypes', 'advancedSlowdown', 'qec']);
 
 function copy(value) {
     return value && typeof value === 'object' ? JSON.parse(JSON.stringify(value)) : value;
@@ -44,6 +45,8 @@ export function hardwareFieldsOf(source) {
 // Inputs can hold numbers as text, like "3.5" from a slider.
 function sameValue(a, b) {
     if (a === b) return true;
+    // null and undefined both mean unset (e.g. a computed cost factor)
+    if (a == null && b == null) return true;
     if (a == null || b == null || a === '' || b === '') return false;
     const x = Number(a), y = Number(b);
     return Number.isFinite(x) && x === y;
@@ -158,6 +161,9 @@ export function decodeSetup(text, template, hardwares, adopt = null) {
             [model.quantumRuntimeInput, model.quantumWork] = entry.q.map(String);
         }
         if (typeof entry?.k === 'string' && entry.k) model.qubitsNeeded = entry.k;
+        // Older links may have r (ratio choice) and t (target pace), which
+        // are ignored: the ratio comes from the error rate and roadmaps are
+        // used as published.
         return model;
     });
 }
@@ -189,9 +195,9 @@ export function shareLink(models, hardwares = []) {
 
 // Hardware comparison page
 //
-// state holds problemName, quantumKey, classicalKey, mode ('speed' or 'cost')
-// and shown (the hardware names shown, or null for all). A null problem or
-// algorithm means the default.
+// state holds problemName, quantumKey, classicalKey, mode ('speed' or 'cost'),
+// and shown (the hardware names shown, or null for all). A null problem or algorithm
+// means the default.
 
 function encodeComparison(state, hardwares = []) {
     const shared = hardwares.filter(h => !PRESET_NAMES.has(h.hardwareName)
@@ -241,7 +247,8 @@ export function readComparisonFromUrl(adopt = null) {
 // saved in the browser. Default choices are left out of the URL.
 export function writeComparisonToUrl(state) {
     const url = new URL(window.location.href);
-    const empty = !state.problemName && !state.quantumKey && !state.classicalKey && state.mode !== 'cost' && !state.shown;
+    const empty = !state.problemName && !state.quantumKey && !state.classicalKey && state.mode !== 'cost'
+        && !state.shown;
     if (empty) url.searchParams.delete(COMPARE_PARAM);
     else url.searchParams.set(COMPARE_PARAM, encodeComparison(state));
     if (url.href !== window.location.href) {

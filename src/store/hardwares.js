@@ -7,11 +7,21 @@ import { hardwareTechnology, nameWithoutTechnology } from './technology'
 // The user's own hardware is saved in the browser.
 const STORAGE_KEY = 'qea-calculator:custom-hardware'
 
+// Hardware saved before the "From error rate" option has no error rates.
+// An edited preset gets its preset's; other hardware uses the defaults in
+// qecRatio.js until the user sets them.
+function withErrorRates(hardware) {
+    if (hardware.qec && Object.keys(hardware.qec).length > 0) return hardware
+    const preset = PRESETS.find(p => p.hardwareName === hardware.basedOn)
+    return preset ? { ...hardware, qec: copy(preset.qec) } : hardware
+}
+
 function loadSaved() {
     try {
         const list = JSON.parse(window.localStorage.getItem(STORAGE_KEY) || '[]')
         return Array.isArray(list)
             ? list.filter(h => h && typeof h.hardwareName === 'string' && h.roadmap && !PRESET_NAMES.has(h.hardwareName))
+                .map(withErrorRates)
             : []
     } catch {
         return []

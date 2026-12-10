@@ -10,6 +10,8 @@ import { algorithmCredit, findProblem } from '../store/problemCatalog'
 import { classicalCandidates, fastestClassical, quantumCandidates } from '../store/hardwareComparison'
 
 const HardwareComparisonGraph = defineAsyncComponent(() => import('./HardwareComparisonGraph.vue'))
+// Roadmap projections side by side, hidden for now (see the template).
+// const RoadmapProjectionsPanel = defineAsyncComponent(() => import('./RoadmapProjectionsPanel.vue'))
 
 const comparison = useComparisonStore()
 
@@ -74,6 +76,7 @@ async function copyLink() {
         <p class="text-gray-900 text-lg text-justify my-4">
             When does each quantum computer reach quantum economic advantage on a problem? Pick the problem and,
             if you like, the algorithms to compare. Hardware you edited or imported in the calculator is included.
+            Values after the machines already built are projections from vendor roadmaps, not confirmed results.
         </p>
 
         <div class="my-4 border border-gray-100 rounded-lg shadow-lg px-4 sm:px-8 py-6">
@@ -136,6 +139,11 @@ async function copyLink() {
                 </div>
             </div>
 
+            <p class="mt-4 text-xs text-gray-600">
+                Each hardware's physical-logical qubit ratio is worked out from its two-qubit error rate, and each
+                roadmap is used as published.
+            </p>
+
             <div class="mt-4 text-gray-500">
                 <HardwareComparisonGraph :model="comparison.model"
                     :quantum-key="comparison.quantumKey" :classical-key="comparison.classicalKey"
@@ -143,6 +151,13 @@ async function copyLink() {
                     @recommended="recommendedQuantumKey = $event" />
             </div>
         </div>
+
+        <!-- Roadmap projections side by side, hidden for now. To show it, uncomment
+             this and the RoadmapProjectionsPanel import.
+        <div class="my-4 border border-gray-100 rounded-lg shadow-lg px-4 sm:px-8 py-6">
+            <RoadmapProjectionsPanel :hidden="comparison.hidden" />
+        </div>
+        -->
 
         <div class="flex justify-center">
             <button @click="copyLink" title="Copy a link that opens this comparison"

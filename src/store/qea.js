@@ -3,6 +3,7 @@
 
 import * as math from 'mathjs';
 import * as utils from './utils';
+import { isErrorRateMode, qecSettings, ratioForYear } from './qecRatio';
 
 const currentYear = new Date().getFullYear();
 
@@ -11,23 +12,23 @@ const currentYear = new Date().getFullYear();
 // logScale searches over log10(n) instead of n. It gives the same answer in
 // fewer steps, which matters for the hardware comparison since it runs this
 // many times.
-export function getQuantumAdvantage(logClassicalFunction, logQuantumFunction, logPenaltyFunction, hardwareSlowdown, quantumImprovementRate, processors, costImprovementRate, year, { logScale = false } = {}) {
-    let adjustmentFactor = Number(hardwareSlowdown) + (year - currentYear) * Math.log10(quantumImprovementRate);
+// slowdown: log10, already worked out for the year (the hardware slowdown for
+// speed, the cost factor for cost). processors: log10 of the classical cores.
+export function getQuantumAdvantage(logClassicalFunction, logQuantumFunction, logPenaltyFunction, slowdown, processors, { logScale = false } = {}) {
+    let adjustmentFactor = Number(slowdown);
 
-    if (adjustmentFactor == null || isNaN(adjustmentFactor)) {
-        console.log("Adjustment factor is null or NaN");
-        console.log(`adjustment factor: ${adjustmentFactor}, hardwareSlowdown: ${hardwareSlowdown}, quantumImprovementRate: ${quantumImprovementRate}, year: ${year}`);
+    if (slowdown == null || isNaN(adjustmentFactor)) {
+        console.log(`Slowdown or cost factor is null or NaN: ${slowdown}`);
         return 0;
     }
 
     adjustmentFactor = math.max(adjustmentFactor, 0);
 
-    // console.log("processors: ", processors);
-    let effectiveProcessors = processors + (year - currentYear) * Math.log10(costImprovementRate);
-    effectiveProcessors = math.max(effectiveProcessors, 0);
+    // The comparably priced classical machine is the same size every year.
+    const p = Math.pow(10, Number(processors));
 
     function evaluate(n) {
-        let scope = { n: n, p: Math.pow(10, effectiveProcessors) };
+        let scope = { n: n, p };
         let value = logClassicalFunction(n, scope) - logQuantumFunction(n) - logPenaltyFunction(n) - adjustmentFactor;
         return value;
     }
@@ -53,7 +54,7 @@ export function getQuantumAdvantage(logClassicalFunction, logQuantumFunction, lo
     let result = utils.bisectionMethod(evaluate, lowerBound, upperBound, "QA bisection");
 
     if (result === null) {
-        console.log(`null returned!!!! year was ${year} and adjustmentFactor was ${adjustmentFactor}`);
+        console.log(`QA bisection returned null; adjustmentFactor was ${adjustmentFactor}`);
         console.log("lowerBound:", lowerBound, "upperBound:", upperBound);
         console.log("f(lowerBound):", evaluate(lowerBound), "f(upperBound):", evaluate(upperBound));
         return null;
@@ -103,49 +104,68 @@ export function convertQubits(model, expression) {
     return utils.replaceVariable(expression, "q", `(${utils.modelQubitsNeeded(model)})`);
 }
 
-//returns the log_10 of the amount of logical qubits available with the given parameters
-export function getLogicalQubits(year, roadmap, physicalLogicalQubitsRatio, ratioImprovementRate, roadmapUnit, extrapolationType) {
-    const logOfPhysicalQubits = utils.getPhysicalQubits(year, roadmap, extrapolationType)
-    if (roadmapUnit === "logical") {
-        return logOfPhysicalQubits
-    }
-
-    //log_10 of the PLQR including the ratio improvement rate
-    let adjustedPLQR = Math.log10(physicalLogicalQubitsRatio) + (year - currentYear) * Math.log10(ratioImprovementRate);
-    const minimumPLQR = Math.log10(3); //minimum PLQR is 3
-    adjustedPLQR = Math.max(adjustedPLQR, minimumPLQR);
-
-    //logLogicalQubits has the log_10 of the number of logical qubits
-    let logLogicalQubits = logOfPhysicalQubits - adjustedPLQR
-
-    // Fewer than 1 logical qubit means nothing useful can be computed.
-    if (!Number.isFinite(logLogicalQubits)) logLogicalQubits = 0;
-    logLogicalQubits = Math.max(logLogicalQubits, 0);
-
-    return logLogicalQubits
+// log10 of the physical qubits per logical qubit in a given year, worked out
+// from the hardware's two-qubit error rate (qecRatio.js). Infinity when the
+// error rate is at or above the threshold. 0 for a roadmap in logical qubits.
+export function logRatioFunction(model) {
+    if (!isErrorRateMode(model)) return () => 0;
+    const qec = qecSettings(model);
+    return year => Math.log10(ratioForYear(qec, year));
 }
 
-// Returns log10 of the largest problem size that fits in the logical qubits
-// available in a given year.
-export function getQuantumFeasible(
-    year,
-    roadmap,
-    physicalLogicalQubitsRatio,
-    ratioImprovementRate,
-    qubitsNeeded,
-    roadmapUnit,
-    extrapolationType
-) {
-    // logLogicalQubits has the log_10 of the true number of logical qubits
-    let logLogicalQubits = getLogicalQubits(
-        year,
-        roadmap,
-        physicalLogicalQubitsRatio,
-        ratioImprovementRate,
-        roadmapUnit,
-        extrapolationType
-    )
-    return utils.problemSizeForQubits(qubitsNeeded, logLogicalQubits)
+// log10 of the logical qubits available in a given year: the roadmap's
+// physical qubits divided by the ratio. Fewer than one logical qubit counts
+// as one (log 0), as in the published calculator.
+export function logicalQubitsFunction(model) {
+    const logRatioAt = logRatioFunction(model);
+    return year => {
+        const logPhysical = utils.getPhysicalQubits(year, model.roadmap, model.extrapolationType);
+        const logLogical = logPhysical - logRatioAt(year);
+        return Number.isFinite(logLogical) ? Math.max(logLogical, 0) : 0;
+    };
+}
+
+// log10 of the largest problem size that fits in the logical qubits
+// available in a given year: Feas(t) = QPS(R(t) / PLQR(t)) in Mejia et al.
+// (2025). With no logical qubit at all (error rate at or above threshold),
+// nothing is feasible.
+export function feasibilityFunction(model) {
+    const logRatioAt = logRatioFunction(model);
+    const logicalAt = logicalQubitsFunction(model);
+    const qubitsNeeded = utils.modelQubitsNeeded(model);
+    return year => Number.isFinite(logRatioAt(year))
+        ? utils.problemSizeForQubits(qubitsNeeded, logicalAt(year))
+        : 0;
+}
+
+// log10 of the hardware slowdown in a given year. It changes by
+// quantumImprovementRate percent a year and never goes below 0.
+export function slowdownFunction(model) {
+    const slowdown = Number(model.hardwareSlowdown);
+    const rate = Math.log10(utils.percentageToFraction(Number(model.quantumImprovementRate)));
+    return year => Math.max(slowdown + (year === currentYear ? 0 : (year - currentYear) * rate), 0);
+}
+
+// null (or an empty input) means the cost factor is computed; a number is
+// one the user set.
+export function isComputedCostFactor(costFactor) {
+    return costFactor == null || costFactor === '';
+}
+
+// log10 of what one logical operation costs, in classical operations, in a
+// given year. The computed value is the machine's price for one logical step
+// (it costs as much as 10^processors classical cores) shared by its logical
+// qubits. A value the user set changes by costImprovementRate percent a year.
+export function costFactorFunction(model) {
+    if (!isComputedCostFactor(model.costFactor)) {
+        const costFactor = Number(model.costFactor);
+        const rate = Math.log10(utils.percentageToFraction(Number(model.costImprovementRate)));
+        return year => costFactor + (year === currentYear ? 0 : (year - currentYear) * rate);
+    }
+    const slowdownAt = slowdownFunction(model);
+    const processors = Number(model.processors);
+    const logicalAt = logicalQubitsFunction(model);
+    return year => slowdownAt(year) + processors - logicalAt(year);
 }
 
 // The feasibility and advantage curves for a model, and the QEA years where
@@ -158,80 +178,71 @@ export function quantumEconomicAdvantage(model, { fast = false } = {}) {
     const search = { logScale: fast };
     const yearTolerance = fast ? 1e-3 : 1e-7;
 
-    let hardwareSlowdown = model.hardwareSlowdown;
-    let physicalLogicalQubitsRatio = model.physicalLogicalQubitsRatio;
-    let ratioImprovementRate = utils.percentageToFraction(Number(model.ratioImprovementRate));
-    let quantumImprovementRate = utils.percentageToFraction(Number(model.quantumImprovementRate));
-    let qubitsNeeded = utils.modelQubitsNeeded(model);
-    let roadmapUnit = model.roadmapUnit;
-
-    let classicalRuntimeInput = model.classicalRuntimeInput;
-    let quantumRuntimeInput = model.quantumRuntimeInput;
-    let penaltyInput = convertQubits(model, model.penaltyInput);
-
+    const qubitsNeeded = utils.modelQubitsNeeded(model);
+    const penaltyInput = convertQubits(model, model.penaltyInput);
 
     //lcf = logged classical function
-    let lcf = utils.createLoggedFunction(classicalRuntimeInput);
-    let lqf = utils.createLoggedFunction(quantumRuntimeInput);
-    let lpf = utils.createLoggedFunction(penaltyInput);
+    const lcf = utils.createLoggedFunction(model.classicalRuntimeInput);
+    const lqf = utils.createLoggedFunction(model.quantumRuntimeInput);
+    const lpf = utils.createLoggedFunction(penaltyInput);
 
     //lcfc = logged classical function cost
-    let lcfc = utils.createLoggedFunction(model.classicalWork);
-    let lqfc = utils.createLoggedFunction(convertQubits(model, model.quantumWork));
+    const lcfc = utils.createLoggedFunction(model.classicalWork);
+    const lqfc = utils.createLoggedFunction(convertQubits(model, model.quantumWork));
 
+    const slowdownAt = slowdownFunction(model);
+    const costFactorAt = costFactorFunction(model);
+    const processors = Number(model.processors);
+    const logRatioAt = logRatioFunction(model);
 
-    let costFactor = (Number(model.costFactor))
-    let costImprovementRate = utils.percentageToFraction(Number(model.costImprovementRate));
+    // Largest feasible problem size each year (cached: the speed and cost
+    // searches ask for the same years).
+    const feasibleRaw = feasibilityFunction(model);
+    const feasibleCache = new Map();
+    const quantumFeasible = year => {
+        if (!feasibleCache.has(year)) {
+            if (feasibleCache.size > 5000) feasibleCache.clear();
+            feasibleCache.set(year, feasibleRaw(year));
+        }
+        return feasibleCache.get(year);
+    };
 
-    let processors = model.processors;
-
-    function qf(roadmap) {
-        return year => getQuantumFeasible(year, roadmap, physicalLogicalQubitsRatio, ratioImprovementRate, qubitsNeeded, roadmapUnit, model.extrapolationType)
+    // slowdownOf(year) gives the log10 slowdown, or cost factor, for that year
+    function qa(logClassicalFunction, logQuantumFunction, logPenaltyFunction, slowdownOf) {
+        return year => getQuantumAdvantage(logClassicalFunction, logQuantumFunction, logPenaltyFunction, slowdownOf(year), processors, search)
     }
 
-    function qa(logClassicalFunction, logQuantumFunction, logPenaltyFunction, hardwareSlowdown, quantumImprovementRate) {
-        //should probably be refactored eventually
-        return year => getQuantumAdvantage(logClassicalFunction, logQuantumFunction, logPenaltyFunction, hardwareSlowdown, quantumImprovementRate, processors, costImprovementRate, year, search)
-    }
-
-
-    let quantumFeasible = qf(model.roadmap);
+    const hasTimeCap = model.maxComputeTimeLog != null;
 
     // If there is a max compute time, also limit feasibility by it.
-    let cappedFeasible = quantumFeasible;
-    const hasTimeCap = model.maxComputeTimeLog != null;
-    if (hasTimeCap) {
-        cappedFeasible = function(year) {
-            const qubitFeasible = quantumFeasible(year);
-
-            // Hardware slowdown for this year (same formula as getQuantumAdvantage).
-            let adjustedSlowdown = Number(hardwareSlowdown) + (year - currentYear) * Math.log10(quantumImprovementRate);
-            adjustedSlowdown = Math.max(adjustedSlowdown, 0);
-
+    function capped(feasible) {
+        if (!hasTimeCap) return feasible;
+        return function(year) {
+            const qubitFeasible = feasible(year);
             // Largest problem size that fits in the time limit this year.
-            const timeFeasible = utils.findTimeFeasibleProblemSize(lqf, lpf, model.maxComputeTimeLog, adjustedSlowdown);
-
+            const timeFeasible = utils.findTimeFeasibleProblemSize(lqf, lpf, model.maxComputeTimeLog, slowdownAt(year));
             return Math.min(qubitFeasible, timeFeasible);
         };
     }
-
-    let quantumAdvantage = qa(lcf, lqf, lpf, hardwareSlowdown, quantumImprovementRate);
-    let quantumCostAdvantage = qa(lcfc, lqfc, lpf, costFactor, costImprovementRate);
 
     // Use the time-limited feasibility so the QEA year takes the limit into
     // account. Bad values are replaced with -1 so they don't break the search.
     // A null advantage means the formulas couldn't be evaluated, so it counts
     // as no advantage that year.
-    const tStar = utils.bisectionMethod(year => {
-        const advantage = quantumAdvantage(year);
-        const val = advantage === null ? NaN : cappedFeasible(year) - advantage;
-        return Number.isFinite(val) ? val : -1;
-    }, currentYear, 3000, "tStar in QEA", yearTolerance);
-    const tCostStar = utils.bisectionMethod(year => {
-        const advantage = quantumCostAdvantage(year);
-        const val = advantage === null ? NaN : cappedFeasible(year) - advantage;
-        return Number.isFinite(val) ? val : -1;
-    }, currentYear, 3000, "tCostStar in QEA", yearTolerance);
+    function qeaYear(feasible, advantageOf, description) {
+        return utils.bisectionMethod(year => {
+            const advantage = advantageOf(year);
+            const val = advantage === null ? NaN : feasible(year) - advantage;
+            return Number.isFinite(val) ? val : -1;
+        }, currentYear, 3000, description, yearTolerance);
+    }
+
+    const cappedFeasible = capped(quantumFeasible);
+    const quantumAdvantage = qa(lcf, lqf, lpf, slowdownAt);
+    const quantumCostAdvantage = qa(lcfc, lqfc, lpf, costFactorAt);
+
+    const tStar = qeaYear(cappedFeasible, quantumAdvantage, "tStar in QEA");
+    const tCostStar = qeaYear(cappedFeasible, quantumCostAdvantage, "tCostStar in QEA");
 
     return {
         tStar,
@@ -242,8 +253,10 @@ export function quantumEconomicAdvantage(model, { fast = false } = {}) {
         quantumAdvantage,
         quantumCostAdvantage,
         qubitsNeeded,
-        physicalLogicalQubitsRatio,
-        ratioImprovementRate,
-        roadmapUnit,
+        roadmapUnit: model.roadmapUnit,
+        // year => physical qubits per logical qubit (1 for a logical roadmap).
+        ratioAt: year => 10 ** logRatioAt(year),
+        roadmap: model.roadmap,
+        dataPointTypes: model.dataPointTypes,
     };
 }

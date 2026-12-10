@@ -347,7 +347,8 @@ export function compareHardwareOverTime(model, problem, hardwares, { quantumKey 
         name: hardware.hardwareName,
         technology: hardwareTechnology(hardware),
         basedOn: hardware.basedOn || null,
-        // The last roadmap year. Values after it are extrapolated.
+        // The last roadmap year.
+        // Values after it are extrapolated.
         roadmapEnd: roadmapSpan(hardware.roadmap)?.[1] ?? null,
         sizes: seriesByHardware[h][used].sizes,
         speed: lineOf(seriesByHardware[h][used].speed, used),

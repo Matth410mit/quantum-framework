@@ -365,19 +365,24 @@ export function importRoadmaps(text, fileName = '') {
 // Converting between a roadmap file and the calculator's { year: qubits }
 // series. This is where the PLQR setting is applied.
 
-// Same formula as getLogicalQubits in qea.js. The ratio changes by
-// ratioImprovementRate percent a year and never goes below 3.
+// For older roadmap files that carry a fixed ratio. The ratio changes by
+// ratioImprovementRate percent a year and never goes below 25. The
+// calculator itself passes ratioAt (the error-rate ratio, qecRatio.js).
 export function getAdjustedPLQR(year, plqr, ratioImprovementRate, baseYear) {
   const annualFactor = 1 + ratioImprovementRate / 100;
   const adjusted = plqr * Math.pow(annualFactor, year - baseYear);
-  return Math.max(3, adjusted);
+  return Math.max(25, adjusted);
 }
 
 // Builds the series the calculator plots. It uses whichever qubit type most
 // data points report (physical on a tie). Years that only report the other
 // type are converted with the PLQR, and a note is added. Years without a qubit
 // count are skipped. Returns { roadmap, roadmapUnit, dataPointTypes, notes }.
-export function roadmapToQubitSeries(rm, { physicalLogicalQubitsRatio, ratioImprovementRate, baseYear }) {
+// ratioAt(year), when given, is the physical-logical ratio to convert with
+// (the calculator passes the one worked out from the hardware's error rate,
+// qecRatio.js). Otherwise physicalLogicalQubitsRatio and ratioImprovementRate
+// are used, as in older files.
+export function roadmapToQubitSeries(rm, { ratioAt = null, physicalLogicalQubitsRatio, ratioImprovementRate, baseYear }) {
   const points = rm.dataPoints || [];
   const count = (key) => points.filter((dp) => metricValue(dp.metrics?.[key]) != null).length;
   const roadmapUnit = count('logicalQubits') > count('physicalQubits') ? 'logical' : 'physical';
@@ -407,8 +412,12 @@ export function roadmapToQubitSeries(rm, { physicalLogicalQubitsRatio, ratioImpr
     }
     const other = pick(otherKey);
     if (!other) continue;
-    const plqr = getAdjustedPLQR(year, physicalLogicalQubitsRatio, ratioImprovementRate, baseYear);
+    const plqr = ratioAt ? ratioAt(year) : getAdjustedPLQR(year, physicalLogicalQubitsRatio, ratioImprovementRate, baseYear);
     const reported = metricValue(other.metrics[otherKey]);
+    if (!Number.isFinite(plqr) || !(plqr > 0)) {
+      notes.push(`${rm.title} ${year}: reported ${reported} ${roadmapUnit === 'physical' ? 'logical' : 'physical'} qubits, which could not be converted: the hardware's error rate is at or above the error-correction threshold.`);
+      continue;
+    }
     roadmap[year] = roadmapUnit === 'physical' ? reported * plqr : reported / plqr;
     dataPointTypes[year] = other.status || 'projected';
     notes.push(`${rm.title} ${year}: reported ${reported} ${roadmapUnit === 'physical' ? 'logical' : 'physical'} qubits, shown as ${Math.round(roadmap[year])} ${roadmapUnit} using a ratio of ${plqr.toFixed(1)}.`);

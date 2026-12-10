@@ -9,9 +9,9 @@ import { ref, defineProps, watch } from 'vue';
 import * as utils from "../store/utils"
 import { BOLD_THIN, roadmapZones, beyondRoadmapBands, yearTickInterval } from '../store/roadmapNotation'
 
-// Lines based on the roadmap turn bold after the roadmap ends, and that part
-// of the background is shaded. Dashed lines are only used on the hardware
-// comparison page.
+// Lines based on the roadmap are solid while they follow built machines and
+// dashed where they are predictions (roadmapNotation.js). They also turn bold
+// after the roadmap ends, and that part of the background is shaded.
 const FEASIBILITY_COLOR = '#8b0000'
 const UNCAPPED_COLOR = '#008000'
 
@@ -123,6 +123,7 @@ function processDataToGraph(data) {
     return {
         graphTitle,
         roadmap: data.roadmap,
+        dataPointTypes: data.dataPointTypes || {},
         quantumAdvantage,
         quantumCostAdvantage,
         quantumFeasible,
@@ -149,10 +150,97 @@ let data = processDataToGraph(props.data)
 
 const key = ref(0);
 
+// Places the labels of the QEA year dots where they cover the least: each
+// label tries spots around its dot, and the pair with the fewest collisions
+// with each other, the lines and the other dot wins. This runs after every
+// render, so it uses the real label sizes and line positions.
+const LABEL_GAP = 6;
+function labelCandidates(px, py, w, h) {
+    const g = LABEL_GAP;
+    return [
+        // Diagonals first: the feasibility line rises to the right, so
+        // above-left and below-right of a dot are usually clear.
+        [px - g - w, py - g - h], [px + g, py + g],
+        [px + g, py - g - h], [px - g - w, py + g],
+        [px - w / 2, py - g - h - 4], [px - w / 2, py + g + 4],
+        [px - g - w - 2, py - h / 2], [px + g + 2, py - h / 2],
+        [px - w - 24, py - h - 18], [px + 24, py + 18],
+        [px + 24, py - h - 18], [px - w - 24, py + 18],
+    ];
+}
+
+function overlapArea(a, b) {
+    const w = Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x);
+    const h = Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y);
+    return w > 0 && h > 0 ? w * h : 0;
+}
+
+// Line points in plot coordinates, every few pixels along each segment.
+function linePoints(chart) {
+    const out = [];
+    chart.series.forEach(series => {
+        if (!series.visible || series.options.custom?.qeaStar) return;
+        if (!['line', 'spline'].includes(series.type)) return;
+        const pts = series.points.filter(p => p.plotX != null && p.plotY != null && !p.isNull);
+        for (let i = 1; i < pts.length; i++) {
+            const [a, b] = [pts[i - 1], pts[i]];
+            const steps = Math.max(1, Math.ceil(Math.hypot(b.plotX - a.plotX, b.plotY - a.plotY) / 3));
+            for (let k = 0; k <= steps; k++) {
+                out.push([a.plotX + (b.plotX - a.plotX) * k / steps, a.plotY + (b.plotY - a.plotY) * k / steps]);
+            }
+        }
+    });
+    return out;
+}
+
+function placeStarLabels() {
+    const chart = this;
+    const stars = chart.series
+        .filter(series => series.visible && series.options.custom?.qeaStar)
+        .map(series => series.points[0])
+        .filter(point => point?.dataLabel && point.plotX != null && point.plotY != null);
+    if (!stars.length) return;
+    const lines = linePoints(chart);
+    const dots = stars.map(p => ({ x: p.plotX - 6, y: p.plotY - 6, w: 12, h: 12 }));
+    const options = stars.map(point => {
+        const label = point.dataLabel;
+        const w = label.width || label.getBBox().width;
+        const h = label.height || label.getBBox().height;
+        return labelCandidates(point.plotX, point.plotY, w, h).map(([x, y], rank) => {
+            const box = { x, y, w, h };
+            let cost = rank * 0.5;
+            // Stay inside the plot area.
+            const out = box.w * box.h - overlapArea(box, { x: 0, y: 0, w: chart.plotWidth, h: chart.plotHeight });
+            cost += out * 2;
+            // Don't sit on a line or a dot.
+            cost += lines.filter(([lx, ly]) => lx > x - 1 && lx < x + w + 1 && ly > y - 1 && ly < y + h + 1).length * 20;
+            cost += dots.reduce((sum, dot) => sum + overlapArea(box, dot) * 5, 0);
+            return { box, cost };
+        });
+    });
+    // Try every combination (two labels at most) and keep the cheapest.
+    let best = null;
+    const search = (i, chosen, cost) => {
+        if (best && cost >= best.cost) return;
+        if (i === options.length) { best = { chosen: [...chosen], cost }; return; }
+        for (const option of options[i]) {
+            const clash = chosen.reduce((sum, other) => sum + overlapArea(option.box, other.box) * 50, 0);
+            chosen.push(option);
+            search(i + 1, chosen, cost + option.cost + clash);
+            chosen.pop();
+        }
+    };
+    search(0, [], 0);
+    best.chosen.forEach((option, i) => {
+        stars[i].dataLabel.attr({ x: Math.round(option.box.x), y: Math.round(option.box.y) });
+    });
+}
+
 const chartOptions = {
     chart: {
         marginRight: 80,
         marginBottom: 80,
+        events: { render: placeStarLabels },
     },
     credits: {
         enabled: false
@@ -186,7 +274,9 @@ const chartOptions = {
                 <p class="text-gray-700 mb-1 font-bold"><span >${year}</span></p>
                 ${this.points.map(point => `<div class="flex items-center gap-1">
                         <span class="w-4 h-[2px]" style="background-color: ${point.series.color};"></span>
-                        <span class="flex-1 gap-1 flex justify-between" >${point.series.name === 'Classical' ? 'Classical Steps/Cost' : point.series.name}: <span class="min-w-[5ch] text-gray-700 font-bold">${utils.toBase10HTML(point.y)}</span></span>
+                        <span class="flex-1 gap-1 flex justify-between" >${point.series.name === 'Classical' ? 'Classical Steps/Cost' : point.series.name}: <span class="min-w-[5ch] text-gray-700 font-bold">${point.point.low != null && point.point.high != null
+                            ? `${utils.toBase10HTML(point.point.low)} to ${utils.toBase10HTML(point.point.high)}`
+                            : utils.toBase10HTML(point.y)}</span></span>
                         </div>`).join('')
                 }
             </div>
@@ -345,6 +435,22 @@ function updateGraph() {
 
     const series = []
 
+    // Where the label of a QEA year dot goes. With both dots shown, the
+    // earlier year's label sits left of its dot and the later one's right, so
+    // they don't collide (Highcharts would hide both). The lower dot's label
+    // goes below it and the higher one's above, clear of the other line.
+    const starLabelSide = kind => {
+        if (!(props.showSteps && props.showCost)) return { align: 'right' };
+        const speedFirst = data.tStar <= data.tCostStar;
+        const left = kind === 'speed' ? speedFirst : !speedFirst;
+        const speedHigher = data.nStar >= data.nCostStar;
+        const higher = kind === 'speed' ? speedHigher : !speedHigher;
+        return {
+            ...(left ? { align: 'right', x: -6 } : { align: 'left', x: 6 }),
+            ...(higher ? { verticalAlign: 'bottom', y: -4 } : { verticalAlign: 'top', y: 4 }),
+        };
+    };
+
     // shaded speed area
     if (props.showSteps) {
         series.push({
@@ -431,7 +537,7 @@ function updateGraph() {
             color: UNCAPPED_COLOR,
             lineWidth: 1,
             zoneAxis: 'x',
-            zones: roadmapZones(data.roadmap, BOLD_THIN),
+            zones: roadmapZones(data.roadmap, BOLD_THIN, data.dataPointTypes),
             marker: {
                 enabled: false,
                 symbol: 'circle'
@@ -465,7 +571,7 @@ function updateGraph() {
             })],
             color: FEASIBILITY_COLOR,
             zoneAxis: 'x',
-            zones: roadmapZones(data.roadmap),
+            zones: roadmapZones(data.roadmap, undefined, data.dataPointTypes),
             marker: {
                 enabled: false,
                 symbol: 'circle'
@@ -500,7 +606,7 @@ function updateGraph() {
             })],
             color: FEASIBILITY_COLOR,
             zoneAxis: 'x',
-            zones: roadmapZones(data.roadmap),
+            zones: roadmapZones(data.roadmap, undefined, data.dataPointTypes),
             marker: {
                 enabled: false,
                 symbol: 'circle'
@@ -594,10 +700,15 @@ function updateGraph() {
             data: [[data.tCostStar, data.nCostStar,]],
             color: 'rgba(48,158,244,1)',
             type: 'scatter',
+            custom: { qeaStar: true },
             maxPointWidth: 1,
             dataLabels: {
                 enabled: true,
-                align: 'right',
+                ...starLabelSide('cost'),
+                // placeStarLabels moves these clear of each other and the lines.
+                allowOverlap: true,
+                crop: false,
+                overflow: 'allow',
                 useHTML: true,
                 formatter: function () {
                     return `
@@ -620,10 +731,15 @@ function updateGraph() {
             data: [[data.tStar, data.nStar]],
             color: 'rgba(0,45,157,1)',
             type: 'scatter',
+            custom: { qeaStar: true },
             maxPointWidth: 1,
             dataLabels: {
                 enabled: true,
-                align: 'right',
+                ...starLabelSide('speed'),
+                // placeStarLabels moves these clear of each other and the lines.
+                allowOverlap: true,
+                crop: false,
+                overflow: 'allow',
                 useHTML: true,
                 formatter: function () {
                     return `

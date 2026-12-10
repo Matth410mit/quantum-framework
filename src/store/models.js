@@ -2,6 +2,7 @@ import { defineStore } from 'pinia'
 import { ref, toRaw, watch } from 'vue'
 import { useHardwaresStore } from './hardwares'
 import { readSetupFromUrl, writeSetupToUrl } from './urlState'
+import { PRESETS } from './hardwarePresets'
 
 const modelTemplate = {
     id: 1,
@@ -19,33 +20,31 @@ const modelTemplate = {
     roadmap: {
         2024: 156,
         2025: 156,
-        2026: 360,
-        2028: 1080,
-        2029: 10000,
-        2033: 100000,
+        2026: 156,
+        2027: 1040,
     },
     dataPointTypes: {
         2024: 'demonstrated',
         2025: 'demonstrated',
-        2026: 'projected',
-        2028: 'projected',
-        2029: 'projected',
-        2033: 'projected',
+        2026: 'demonstrated',
+        2027: 'projected',
     },
     roadmapUnit: "physical",
     extrapolationType: 'exponential',
-    hardwareSlowdown: 3.78,
-    costFactor: 8,
-    quantumImprovementRate: -10,
-    physicalLogicalQubitsRatio: 264,
-    ratioImprovementRate: -23,
+    hardwareSlowdown: 6,
+    // null means computed (costFactorFunction in qea.js)
+    costFactor: null,
+    quantumImprovementRate: 0,
+    // The hardware's two-qubit error rate, which sets the physical-logical
+    // qubit ratio (qecRatio.js). IBM preset's, like the fields above.
+    qec: JSON.parse(JSON.stringify(PRESETS[0].qec)),
     costImprovementRate: -10,
     processors: 5,
     maxComputeTimeLog: null,
     advancedSlowdown: {
-        gateTime: 12,
+        gateTime: 555,
         cpuGHz: 5,
-        speed: 60,
+        speed: 10000,
         gateOverhead: 100,
         algorithmConstant: 1,
     },

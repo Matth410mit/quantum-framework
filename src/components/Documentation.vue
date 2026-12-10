@@ -11,10 +11,11 @@ const rows = [
   { parameter: 'Roadmap', symbol: 'R(t)', context: 'Function which outputs the expected number of physical qubits at the given year, considering the means of extrapolation and the growth of the roadmap.' },
   { parameter: 'Hardware Slowdown', symbol: '10^{\\text{hws}}', context: 'The relative slowdown on quantum computers.' },
   { parameter: 'Quantum Improvement Rate', symbol: 'QIR', context: 'The rate at which the hardware slowdown decreases.' },
-  { parameter: 'Physical-Logical Qubit Ratio', symbol: 'PLQR', context: 'The number of physical qubits required to represent one logical qubit.' },
-  { parameter: 'Physical-Logical Qubit Ratio Improvement Rate', symbol: 'RIR', context: 'The rate at which the physical-logical qubit ratio decreases.' },
+  { parameter: 'Two-Qubit Error Rate', symbol: 'p(t)', context: 'The hardware\'s two-qubit gate error rate in year t. It stays at the published value unless a yearly change is set.' },
+  { parameter: 'Physical-Logical Qubit Ratio', symbol: '\\text{PLQR}(p)', context: 'The number of physical qubits required to represent one logical qubit, worked out from the error rate p.' },
   { parameter: 'Connectivity Penalty', symbol: 'P(q)', context: 'A function in terms of the number of logical qubits.' },
-  { parameter: 'Cost Improvement Rate', symbol: 'CIR', context: 'The rate at which the number of processors decreases.' }
+  { parameter: 'Cost Factor', symbol: '10^{\\text{cf}(t)}', context: 'The cost of one quantum operation relative to one classical operation in year t.' },
+  { parameter: 'Cost Improvement Rate', symbol: 'CIR', context: 'The yearly change of a cost factor set by the user.' }
 ];
 
 
@@ -95,9 +96,20 @@ const rows = [
         </p>
         <p class="text-gray=900 text-justify my-4"> 
             By default, the tool estimates exponential growth for the roadmaps. When predicting the number of 
-            available qubits, the tool interpolates values between existing points exponentially and extrapolates 
-            beyond the final data points using the same growth rate. Users can also choose linear growth instead, 
-            in which case the tool interpolates and extrapolates linearly.
+            available qubits, the tool interpolates values between existing points exponentially. Beyond the final 
+            data point it keeps the growth of the roadmap's last step, the same yearly factor (or, for linear 
+            growth, the same number of qubits a year), as in the published calculator (Mejia et al. 2025). 
+            Nothing is capped or smoothed: if a roadmap ends with a very fast step, the projection keeps that pace, 
+            and the graphs show what that implies. In Edit Roadmap, a roadmap can instead be continued at the slope 
+            of a log-linear fit to all of its points (optionally weighting recent points more), or at the 
+            historical growth of built machines of its technology.
+        </p>
+        <p class="text-gray=900 text-justify my-4"> 
+            The built-in roadmaps hold the machines each vendor has built, including the largest one running in 2026, 
+            plus its targets up to 2028, as the vendors published them. Later targets are left out.
+        </p>
+        <p class="text-gray=900 text-justify my-4"> 
+            Values after the machines already built are projections from vendor roadmaps, not confirmed results.
         </p>
         <p class="text-gray=900 text-justify my-4"> 
             These projections for physical qubits are ultimately used to estimate the number of logical qubits, 
@@ -155,17 +167,28 @@ const rows = [
             Users are also free to assume that quantum devices are becoming relatively slower over time, though 
             this represents a rather pessimistic outlook.
         </p>
+        <p class="text-gray=900 text-justify my-4"> 
+            The built-in hardware uses a QIR of 0, so the slowdown stays the same every year. Error-correction 
+            cycles, which pace a logical operation, have not been getting faster: Google's took 921 ns in 2023 and 
+            1,100 ns in 2024. The original framework also keeps the slowdown constant.
+        </p>
         
         <h4 class="text-lg font-medium text-[#1f2937] mt-8" id="Physical-Logical Qubit Ratio"> Physical-Logical Qubit Ratio </h4>
         <p class="text-gray=900 text-justify my-4"> The physical-logical qubit ratio (PLQR) represents how many physical 
-            qubits are needed to encode a single logical qubit. Its value can be directly input into the calculator. 
+            qubits are needed to encode a single error-corrected logical qubit. It is worked out from the hardware's 
+            two-qubit gate error rate p with the surface-code estimate that FutureTech's quantum deep learning paper 
+            (Gundlach et al. 2025, Appendix C.3) takes from Sevilla and Riedel (2020):
         </p>
-        <h4 class="text-lg font-medium text-[#1f2937] mt-8" id="Physical-Logical Qubit Ratio Improvement Rate"> Physical-Logical Qubit Ratio Improvement Rate</h4>
-        <p class="text-gray=900 text-justify my-4"> 
-            Just as the hardware slowdown evolves based on the quantum improvement rate, the PLQR is influenced by the 
-            physical-logical qubit ratio improvement rate (RIR). This adjustment is input and calculated in the same 
-            manner as the quantum improvement rate. The decay of PLQR is limited to a minimum value of 3, 
-            reflecting the constraints imposed by the most basic error correction schemes.
+        <p class="text-gray=900 text-center my-4">
+            <span v-html="katex.renderToString('\\text{PLQR}(p) = \\left[ 4 \\frac{\\log(\\sqrt{10}\\, p / p_L)}{\\log(p_{th} / p)} + 1 \\right]^2 = (2d - 1)^2')"></span>
+        </p>
+        <p class="text-gray=900 text-justify my-4">
+            with the surface-code threshold <span v-html="katex.renderToString('p_{th} = 10^{-2}')"></span> and a target 
+            logical error rate <span v-html="katex.renderToString('p_L = 10^{-18}')"></span>; d is the code distance. 
+            At 0.1% error this gives 3,969 physical qubits per logical qubit, and at 0.5% about 47,000. Hardware at or 
+            above the 1% threshold has no logical qubits. The error rates come from vendor and paper figures (each preset 
+            lists its source and date) and are approximate. They stay at the published value unless a yearly change is 
+            set. A roadmap in logical qubits skips the ratio.
         </p>
         <h4 class="text-lg font-medium text-[#1f2937] mt-8" id="Connectivity Penalty"> Connectivity Penalty</h4>
         <p class="text-gray=900 text-justify my-4"> 
@@ -185,26 +208,26 @@ const rows = [
             This input represents the number of processors <span v-html="katex.renderToString('10^p')"></span> that would exist in a classical machine that is 
             comparably priced to the quantum one being considered. The number of processors reduces the classical 
             runtime as dictated by its expression. Like the hardware slowdown, it is input logarithmically.
+            The default of <span v-html="katex.renderToString('10^5')"></span> is about what IBM's list price for 
+            its quantum computers, $1.60 a second, buys in cloud CPU cores. That price has not changed since 2022, 
+            so the comparably priced classical machine stays the same size every year.
         </p>
         <h4 class="text-lg font-medium text-[#1f2937] mt-8" id="Cost Improvement Rate">Cost Improvement Rate</h4>
         <p class="text-gray=900 text-justify my-4"> 
-            The cost improvement rate (CIR) captures the relative rates of cost reduction for quantum and classical 
-            operations over time. Specifically, it is defined as the ratio of the annual rates of change in the 
+            The cost improvement rate (CIR) applies to a cost factor set by the user. It captures the relative rates 
+            of cost reduction for quantum and classical operations over time. Specifically, it is defined as the 
+            ratio of the annual rates of change in the 
             costs of quantum and classical operations. For instance, if quantum costs decrease at a rate of 
             30% per year (0.7 multiplier), while classical costs decrease at a rate of 20% per year 
             (0.8 multiplier), the ratio of change would be 7/8. This implies that quantum costs improve at an 
             effective rate of approximately 12.5% per year relative to classical costs.
         </p>
         <p class="text-gray=900 text-justify my-4"> 
-            While performance improvements influence the hardware slowdown associated with quantum runtimes 
-            in the model, cost reductions primarily determine the number of classical processors that 
-            can be leveraged to speed up classical runtimes. If quantum costs decline more rapidly than 
-            classical costs, the cost-equivalent classical system becomes smaller over time, as fewer 
-            classical processors can be purchased for the same budget. Consequently, in the tool, the 
-            number of classical processors dividing into the classical runtime decreases each year. Both 
-            cost and performance improvements ultimately impact the problem size required for algorithmic 
-            advantage. This assumption applies when quantum costs are improving faster than classical 
-            costs, though users have the flexibility to modify or disregard it if needed.
+            The computed cost factor, described under Cost Inputs, does not use this rate. Its change over time 
+            follows from the hardware: the slowdown falls with the quantum improvement rate, and each logical 
+            qubit's share of the machine's price falls as the roadmap adds qubits. Changing the rate in the 
+            calculator sets the cost factor, starting from this year's computed value, and Reset goes back to 
+            the computed value.
         </p>
 
         <h2 class="text-2xl font-bold text-[#1f2937]" id="Calculations">Calculations</h2>
@@ -248,7 +271,7 @@ const rows = [
             The generic expression for the advantage line given a year <span v-html="katex.renderToString('t')"></span> (which we'll label Adv()) becomes:
         </p>
         <p class="text-gray=900 text-center my-4"> 
-            <span v-html="katex.renderToString('\\text{Adv}(t) = n \\text{ }|\\text{ } C(n, 10^p * (1 + \\text{CIR} / 100)^{t - t_0}) = 10^{\\text{hws}} * (1 + \\text{QIR} / 100)^{t - t_0} * Q(n) * P(\\text{QPS}^{-1}(n))')"></span>
+            <span v-html="katex.renderToString('\\text{Adv}(t) = n \\text{ }|\\text{ } C(n, 10^p) = 10^{\\text{hws}} * (1 + \\text{QIR} / 100)^{t - t_0} * Q(n) * P(\\text{QPS}^{-1}(n))')"></span>
         </p>
         <p class="text-gray=900 text-justify my-4"> 
             where <span v-html="katex.renderToString('t_0')"></span> is the current year. The calculator also models feasibility
@@ -259,7 +282,7 @@ const rows = [
             size at a given year <span v-html="katex.renderToString('t')"></span> (denoted as Feas(t)) as:
         </p>
         <p class="text-gray=900 text-center my-4"> 
-            <span v-html="katex.renderToString('\\text{Feas}(t) = \\text{QPS}\\left(\\frac{R(t)}{\\text{PLQR} * (1 + \\text{RIR} / 100)^{t - t_0}}\\right)')"></span>
+            <span v-html="katex.renderToString('\\text{Feas}(t) = \\text{QPS}\\left(\\frac{R(t)}{\\text{PLQR}(p(t))}\\right)')"></span>
         </p>
         <p class="text-gray=900 text-justify my-4"> 
             With these formulations for how the problem size needed for advantage and the maximum feasible problem size 
@@ -307,8 +330,22 @@ const rows = [
             The final adjustment for cost comparison involves incorporating the cost factor (<span v-html="katex.renderToString('10^{\\text{cf}}')"></span>), 
             which represents how much more expensive it is to perform operations on a quantum machine compared 
             to a classical one. This cost factor is analogous to the hardware slowdown for speed and is input 
-            logarithmically. The cost factor can also vary over time, changing at a rate determined by the 
-            cost improvement rate.
+            logarithmically.
+        </p>
+        <p class="text-gray=900 text-justify my-4">
+            By default the calculator computes the cost factor for each year from the other hardware inputs:
+        </p>
+        <p class="text-gray=900 text-center my-4">
+            <span v-html="katex.renderToString('\\text{cf}(t) = \\text{hws}(t) + p - \\log_{10} L(t)')"></span>
+        </p>
+        <p class="text-gray=900 text-justify my-4">
+            where <span v-html="katex.renderToString('\\text{hws}(t)')"></span> is the hardware slowdown in year 
+            <span v-html="katex.renderToString('t')"></span> and <span v-html="katex.renderToString('L(t)')"></span> is the 
+            number of logical qubits available then (at least 1). During one logical step the machine costs as much 
+            as <span v-html="katex.renderToString('10^p')"></span> classical processors running for 
+            <span v-html="katex.renderToString('10^{\\text{hws}(t)}')"></span> operations, and its logical qubits 
+            share that cost. Users can instead set their own cost factor, which then changes each year at the cost 
+            improvement rate.
         </p>
 
         <h3 class="text-xl font-bold text-[#1f2937] mt-8" id="Cost Calculations"> Cost Calculations </h3>
@@ -323,7 +360,7 @@ const rows = [
         </p>
 
         <p class="text-gray-900 text-center my-4">
-            <span v-html="katex.renderToString('\\text{Adv}_c(t) = n \\text{ }|\\text{ } C_w(n) = 10^{\\text{cf}} * (1 + \\text{CIR} / 100)^{t - t_0} * Q_w(n, \\text{QPS}^{-1}(n)) * P(\\text{QPS}^{-1}(n))')"></span>
+            <span v-html="katex.renderToString('\\text{Adv}_c(t) = n \\text{ }|\\text{ } C_w(n) = 10^{\\text{cf}(t)} * Q_w(n, \\text{QPS}^{-1}(n)) * P(\\text{QPS}^{-1}(n))')"></span>
         </p>
 
 
@@ -370,11 +407,8 @@ const rows = [
         <p class="text-gray=900 text-center my-4 text-sm">
 
             <span
-                v-html="katex.renderToString('\\text{Feas}(t) = \\text{QPS}(\\frac{R(t)}{PLQR * (1 - \\frac{rir}{100})^{t - 2024}})')"></span>
+                v-html="katex.renderToString('\\text{Feas}(t) = \\text{QPS}(\\frac{R(t)}{\\text{PLQR}(p(t))})')"></span>
         </p>
-        <p class="text-gray=900 text-justify my-4"> (Note that the year
-            2024 is included into the equation because we assume PLQR is the value for the current year. The equation
-            could be made more general by replacing it with an additional variable denoting the current year.) </p>
         <p class="text-gray=900 text-justify my-4"> The quantum advantage line represents how the minimum problem size
             to achieve advantage diminishes over time (although the size could actually increase if the quantum
             improvement rate is negative). All points which lie above this line would be advantageous to run on a
@@ -397,7 +431,7 @@ const rows = [
         <p class="text-gray=900 text-center my-4 text-sm">
 
             <span
-                v-html="katex.renderToString(' n \\text{ }|\\text{ } (C(n) = Q(n) * \\text{Penalty}(n) * \\text{hws} * (1 - \\frac{qir}{100})^{t-2024}) = \\text{QPS}(\\frac{R(t)}{PLQR * (1 - \\frac{rir}{100})^{t - 2024}})')"></span>
+                v-html="katex.renderToString(' n \\text{ }|\\text{ } (C(n) = Q(n) * \\text{Penalty}(n) * \\text{hws} * (1 - \\frac{qir}{100})^{t-2024}) = \\text{QPS}(\\frac{R(t)}{\\text{PLQR}(p(t))})')"></span>
         </p>
 
         <h3 class="text-xl font-bold text-[#1f2937] mt-8" id="Logical Qubit Quantum Economic Advantage"> Logical Qubit Quantum Economic Advantage </h3>
