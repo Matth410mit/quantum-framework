@@ -71,7 +71,8 @@ onMounted(() => {
 
 <template>
     <div class="flex flex-col h-screen w-full">
-        <div class="sticky top-0 z-[99999] bg-white shadow-[0_2px_5px_0_rgba(0,0,0,0.2)] py-4 px-8" style="min-height:120px;">
+        <!-- The top bar sits above the page (z-30) but below dialogs (z-50) and open dropdowns, so it never covers them. -->
+        <div class="sticky top-0 z-30 bg-white shadow-[0_2px_5px_0_rgba(0,0,0,0.2)] py-4 px-8" style="min-height:120px;">
             <div class="h-full mx-auto flex flex-wrap justify-between gap-4 items-center">
                 <a href="#" class="flex gap-2 items-center">
                     <img src="/FutureTech logo.png" class="h-10" alt="FutureTech">
