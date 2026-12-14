@@ -10,7 +10,7 @@ import { ref, defineProps, watch } from 'vue';
 import * as utils from "../store/utils"
 import {
     QUBIT_COLORS, qubitColor, qubitUnitLabel, roadmapPointSeries, roadmapZones,
-    roadmapSpan, yearTickInterval,
+    roadmapSpan, yearTickInterval, roadmapSideLabels, fitRoadmapLabels,
 } from '../store/roadmapNotation'
 
 const currentYear = new Date().getFullYear();
@@ -25,7 +25,8 @@ const BEYOND_ROADMAP_COLOR = '#6b7280'
 
 // Runs after every render: draws a short dash on the y axis at each line's
 // starting value with that value next to it, hides axis labels the values
-// would cover, and keeps the two QEA line labels from running into each other.
+// would cover, keeps the two QEA line labels from running into each other,
+// and hides a roadmap label that doesn't fit.
 function decorate() {
     const chart = this
     const yAxis = chart.yAxis[0]
@@ -84,6 +85,9 @@ function decorate() {
             a.label.attr({ x: xA - 5, 'text-anchor': 'end' })
         }
     }
+
+    // Hide a roadmap label that runs off the plot or into a QEA label.
+    fitRoadmapLabels(chart)
 }
 
 const props = defineProps({
@@ -134,6 +138,8 @@ const chartOptions = {
             type: 'xy',
 
         },
+        // No redraw animation, so fitRoadmapLabels measures labels where they end up.
+        animation: false,
 
         marginRight: 180,
         plotBackgroundColor: PLOT_BACKGROUND,
@@ -344,23 +350,25 @@ function updateGraph() {
         qeaLine(data.tStar, 'rgba(0,45,157,1)', fasterFirst ? '<br>Quantum<br>Faster' : '<br>Quantum<br>Faster and Cheaper'),
         qeaLine(data.tCostStar, 'rgba(48,158,244,1)', fasterFirst ? '<br>Quantum<br>Faster and Cheaper' : '<br>Quantum<br>Cheaper'),
     ]
-    // Where the roadmap ends: a dashed line, labelled at the top.
+    // Where the roadmap ends: a dashed line with "Roadmap" on its left and
+    // "Beyond roadmap" on its right, at the top. The left label rides on a
+    // second, invisible line at the same year.
     const span = roadmapSpan(data.roadmap)
-    const roadmapEnd = span && span[1] > currentYear ? [{
+    const sideLabels = roadmapSideLabels(true)
+    const roadmapEnd = span ? [{
         value: span[1],
         color: BEYOND_ROADMAP_COLOR,
         width: 1,
         dashStyle: 'Dash',
         zIndex: 2,
-        label: {
-            text: 'Beyond roadmap \u2192',
-            align: 'left',
-            verticalAlign: 'top',
-            rotation: 0,
-            x: 5,
-            y: 14,
-            style: { color: BEYOND_ROADMAP_COLOR, fontSize: '11px' },
-        },
+        custom: { roadmapLabel: true },
+        label: sideLabels.beyond,
+    }, {
+        value: span[1],
+        width: 0,
+        zIndex: 2,
+        custom: { roadmapLabel: true },
+        label: sideLabels.roadmap,
     }] : []
     // A line at today when the graph starts earlier.
     const today = firstYear < currentYear ? [{

@@ -7,7 +7,7 @@ highchartsMore(Highcharts);
 import { Chart } from 'highcharts-vue'
 import { ref, defineProps, watch } from 'vue';
 import * as utils from "../store/utils"
-import { BOLD_THIN, roadmapZones, beyondRoadmapBands, yearTickInterval } from '../store/roadmapNotation'
+import { BOLD_THIN, roadmapZones, beyondRoadmapBands, fitRoadmapLabels, yearTickInterval } from '../store/roadmapNotation'
 
 // Lines based on the roadmap are solid while they follow built machines and
 // dashed where they are predictions (roadmapNotation.js). They also turn bold
@@ -240,7 +240,9 @@ const chartOptions = {
     chart: {
         marginRight: 80,
         marginBottom: 80,
-        events: { render: placeStarLabels },
+        // No redraw animation, so fitRoadmapLabels measures labels where they end up.
+        animation: false,
+        events: { render() { placeStarLabels.call(this); fitRoadmapLabels(this) } },
     },
     credits: {
         enabled: false

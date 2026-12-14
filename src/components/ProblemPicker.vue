@@ -1,10 +1,11 @@
 <script setup>
-// Problem dropdown, grouped by domain. Only the group with the selected
-// problem starts open. Typing a search opens every group.
+// Problem dropdown: Top Problems, then the problems grouped by domain. Top
+// Problems and the group with the selected problem start open. Typing a
+// search opens every group.
 import Multiselect from 'vue-multiselect'
 import { computed, ref, watch } from 'vue';
 import {
-    groupedProblemOptions, getDefaultAlgorithm, problemDomain, algorithmCredit,
+    groupedProblemOptions, getDefaultAlgorithm, problemDomain, algorithmCredit, TOP_PROBLEMS_LABEL,
 } from '../store/problemCatalog';
 
 const props = defineProps({
@@ -15,7 +16,7 @@ const emit = defineEmits(['update:modelValue']);
 const query = ref('');
 const searching = computed(() => query.value.trim() !== '');
 
-const openGroups = ref(new Set(props.modelValue ? [problemDomain(props.modelValue)] : []));
+const openGroups = ref(new Set([TOP_PROBLEMS_LABEL, ...(props.modelValue ? [problemDomain(props.modelValue)] : [])]));
 watch(() => props.modelValue, (problem) => {
     if (problem) openGroups.value = new Set([...openGroups.value, problemDomain(problem)]);
 });

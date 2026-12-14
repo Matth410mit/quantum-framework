@@ -25,6 +25,17 @@ const algorithmVariants = variants.sheetProblems
 // sheet go in this group.
 export const NO_DOMAIN_LABEL = 'Other';
 
+// A group pinned above the domains in the problem list and in Browse, in this
+// order. The problems also stay in their own domain's group. To change the
+// list, edit the names here; names not in the catalog are skipped.
+export const TOP_PROBLEMS_LABEL = 'Top Problems';
+export const TOP_PROBLEMS = [
+    'Integer Factorization',
+    'Traveling Salesman',
+    'Database Search',
+    'Full Configuration Interaction (Quantum Chemistry)',
+];
+
 /*
  * Fields of each problem:
  * domain: the problem's domain in the sheet, or null if it isn't in the sheet.
@@ -343,11 +354,23 @@ export function matchesQuery(problem, query) {
         .some(text => text && text.toLowerCase().includes(q));
 }
 
-// Options for the main dropdown, grouped by domain. Only problems with a
-// quantum algorithm are included.
+// The Top Problems that are in the catalog, in TOP_PROBLEMS order.
+export function topProblems() {
+    return TOP_PROBLEMS
+        .map(name => problemCatalog.find(p => p.problemName === name))
+        .filter(Boolean);
+}
+
+// Options for the main dropdown: Top Problems first, then grouped by domain.
+// Only problems with a quantum algorithm are included. While searching, Top
+// Problems is left out so a match isn't listed twice.
 export function groupedProblemOptions(query = '') {
     const usable = problemCatalog.filter(p => hasQuantumAlgorithm(p) && matchesQuery(p, query));
     const groups = [];
+    if (!(query || '').trim()) {
+        const top = topProblems().filter(p => usable.includes(p));
+        if (top.length) groups.push({ label: TOP_PROBLEMS_LABEL, problems: top });
+    }
     for (const domain of domainsInUse()) {
         const problems = usable
             .filter(p => problemDomain(p) === domain)

@@ -143,6 +143,7 @@ import { ref, computed } from 'vue';
 import { TransitionRoot, TransitionChild, Dialog, DialogPanel, DialogTitle } from '@headlessui/vue';
 import {
     problemCatalog, domainsInUse, problemDomain, matchesQuery, getAlgorithmOptions,
+    TOP_PROBLEMS, TOP_PROBLEMS_LABEL,
     getDefaultAlgorithm, algorithmCredit,
 } from '../store/problemCatalog';
 
@@ -156,11 +157,12 @@ const query = ref('');
 const selectedDomains = ref([]);
 const showWithoutQuantum = ref(true);
 
-// Domain groups start collapsed, except the one with the selected problem.
+// Top Problems and the group with the selected problem start open; the
+// other domain groups start collapsed.
 const openGroups = ref(new Set());
 
 function openModal() {
-    openGroups.value = new Set(props.selected ? [problemDomain(props.selected)] : []);
+    openGroups.value = new Set([TOP_PROBLEMS_LABEL, ...(props.selected ? [problemDomain(props.selected)] : [])]);
     isOpenModal.value = true;
 }
 function closeModal() {
@@ -235,9 +237,17 @@ const rows = computed(() => {
     return [...filtered].sort(comparators[sortKey.value]);
 });
 
+// Grouped by domain, Top Problems comes first. It is left out while
+// searching or filtering by domain, so a match isn't listed twice.
 const groups = computed(() => {
     if (!grouped.value) return [{ label: 'All', rows: rows.value }];
     const result = [];
+    if (!searching.value && !selectedDomains.value.length) {
+        const top = TOP_PROBLEMS
+            .map(name => rows.value.find(r => r.problem.problemName === name))
+            .filter(Boolean);
+        if (top.length) result.push({ label: TOP_PROBLEMS_LABEL, rows: top });
+    }
     for (const row of rows.value) {
         const label = problemDomain(row.problem);
         let group = result.find(g => g.label === label);

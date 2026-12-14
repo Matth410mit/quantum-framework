@@ -8,7 +8,7 @@ import { computed } from 'vue';
 import * as utils from "../store/utils"
 import {
     qubitColor, qubitUnitLabel, roadmapPoints, roadmapPointSeries,
-    roadmapZones, beyondRoadmapBands, yearKind,
+    roadmapZones, beyondRoadmapBands, fitRoadmapLabels, yearKind,
 } from '../store/roadmapNotation'
 
 const currentYear = new Date().getFullYear();
@@ -52,6 +52,9 @@ const chartOptions = computed(() => {
     return {
         chart: {
             zooming: { type: 'xy' },
+            // No redraw animation, so fitRoadmapLabels measures labels where they end up.
+            animation: false,
+            events: { render() { fitRoadmapLabels(this) } },
         },
         title: { text: null },
         credits: { enabled: false },
